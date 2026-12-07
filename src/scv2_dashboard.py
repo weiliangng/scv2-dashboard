@@ -248,6 +248,44 @@ class NewlineStreamParser:
         return records
 
 
+class SerialInbox:
+    """Bound complete lines independently of the UI/control event queue."""
+
+    MAX_BYTES = 65_536
+    MAX_AGE_SECONDS = 0.25
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._lines: deque[tuple[bytes, float]] = deque()
+        self._bytes = 0
+        self.discarded_lines = 0
+
+    def _discard_oldest(self) -> None:
+        raw, _ = self._lines.popleft()
+        self._bytes -= len(raw)
+        self.discarded_lines += 1
+
+    def append(self, raw: bytes, received_at: float) -> None:
+        with self._lock:
+            while self._lines and (self._lines[0][1] < received_at - self.MAX_AGE_SECONDS or
+                                   self._bytes + len(raw) > self.MAX_BYTES):
+                self._discard_oldest()
+            if len(raw) > self.MAX_BYTES:
+                self.discarded_lines += 1
+                return
+            self._lines.append((raw, received_at))
+            self._bytes += len(raw)
+
+    def drain(self, now: float) -> tuple[list[tuple[bytes, float]], int]:
+        with self._lock:
+            while self._lines and self._lines[0][1] < now - self.MAX_AGE_SECONDS:
+                self._discard_oldest()
+            lines = list(self._lines)
+            self._lines.clear()
+            self._bytes = 0
+            return lines, self.discarded_lines
+
+
 class SerialReader(threading.Thread):
     CLI_PROMPT = b"scv2> "
     CLI_TIMEOUT_SECONDS = 5.0
@@ -259,9 +297,18 @@ class SerialReader(threading.Thread):
         self.commands: queue.Queue[str] = queue.Queue()
         self._serial: serial.Serial | None = None
         self._started_telemetry = False
+        self.inbox = SerialInbox()
+        self.driver_backlog_bytes = 0
+        self.driver_backlog_peak = 0
 
     def stop(self) -> None:
         self.stop_requested.set()
+        connection = self._serial
+        if connection is not None:
+            try:
+                connection.cancel_read()
+            except (OSError, serial.SerialException):
+                pass
 
     def submit_command(self, command: str) -> None:
         """Schedule one USB CDC command; all serial I/O remains on this thread."""
@@ -269,8 +316,10 @@ class SerialReader(threading.Thread):
 
     def _write_cli(self, command: str) -> None:
         assert self._serial is not None
-        self._serial.write(command.encode("utf-8") + b"\r\n")
-        self._serial.flush()
+        data = command.encode("utf-8") + b"\r\n"
+        if self._serial.write(data) != len(data):
+            raise serial.SerialTimeoutException("Incomplete CLI write")
+        # write_timeout bounds write(); flush() can wait indefinitely on Windows.
 
     def _read_cli_response(self) -> str:
         """Read through the CLI prompt, which is the firmware's command-complete marker."""
@@ -305,15 +354,25 @@ class SerialReader(threading.Thread):
                     self._write_cli("telemetry on")
                 except (OSError, serial.SerialException) as exc:
                     error = error or f"Could not restore USB telemetry: {exc}"
-        self.events.put(("command_result", command, response, error))
+        self._emit(("command_result", command, response, error))
+
+    def _emit(self, message: tuple) -> bool:
+        while not self.stop_requested.is_set():
+            try:
+                self.events.put(message, timeout=0.05)
+                return True
+            except queue.Full:
+                continue
+        return False
 
     def run(self) -> None:
         try:
-            self._serial = serial.Serial(self.port, self.baud, timeout=0.2, write_timeout=0.5)
+            self._serial = serial.Serial(self.port, self.baud, timeout=0.05, write_timeout=0.5)
+            parser = NewlineStreamParser()
             if self.enable_telemetry:
                 self._write_cli("telemetry on")
                 self._started_telemetry = True
-            self.events.put(("connected", self.port))
+            self._emit(("connected", self.port))
             while not self.stop_requested.is_set():
                 try:
                     command = self.commands.get_nowait()
@@ -321,25 +380,47 @@ class SerialReader(threading.Thread):
                     command = None
                 if command is not None:
                     self._run_command(command)
+                    # A CLI transaction deliberately interrupts the telemetry stream.
+                    parser = NewlineStreamParser()
                     continue
-                # readline() returns as soon as a telemetry newline arrives.  In
-                # contrast, read(4096) waits for a large batch or the serial
-                # timeout, which adds visible latency to the dashboard.
-                raw = self._serial.readline()
+                # Drain already available bytes; wait for just one byte when idle.
+                # readline() performs a Windows read operation for every byte.
+                waiting = self._serial.in_waiting
+                self.driver_backlog_bytes = waiting
+                self.driver_backlog_peak = max(self.driver_backlog_peak, waiting)
+                raw = self._serial.read(min(waiting, 16_384) or 1)
                 if not raw:
                     continue
-                self.events.put(("packet", raw))
+                received_at = time.monotonic()
+                try:
+                    for line in parser.feed(raw):
+                        self.inbox.append(line + b"\n", received_at)
+                except ValueError as exc:
+                    self._emit(("parse_error", str(exc)))
         except (OSError, serial.SerialException) as exc:
-            self.events.put(("error", str(exc)))
+            self._emit(("error", str(exc)))
         finally:
             if self._serial is not None:
                 try:
                     if self._started_telemetry:
                         self._write_cli("telemetry off")
-                    self._serial.close()
                 except (OSError, serial.SerialException):
                     pass
-            self.events.put(("disconnected", self.port))
+                finally:
+                    try:
+                        self._serial.close()
+                    except (OSError, serial.SerialException):
+                        pass
+            # Preserve the terminal event even if an abandoned UI queue is full.
+            while True:
+                try:
+                    self.events.put_nowait(("disconnected", self.port))
+                    break
+                except queue.Full:
+                    try:
+                        self.events.get_nowait()
+                    except queue.Empty:
+                        pass
 
 
 class UdpReader(threading.Thread):
@@ -459,12 +540,16 @@ class StatusCard(QtWidgets.QFrame):
         layout.setSpacing(2)
         layout.addWidget(self.title)
         layout.addWidget(self.value)
+        self._state: str | None = None
         self.set_state("—", "grey")
 
     def set_state(self, text: str, state: str) -> None:
         backgrounds = {"grey": "#444b55", "green": "#176b48", "red": "#8d2631", "amber": "#8a5a10", "blue": "#1c5683"}
-        self.value.setText(text)
-        self.setStyleSheet(f"StatusCard {{ background: {backgrounds[state]}; border: 1px solid #718096; border-radius: 5px; }}")
+        if self.value.text() != text:
+            self.value.setText(text)
+        if self._state != state:
+            self.setStyleSheet(f"StatusCard {{ background: {backgrounds[state]}; border: 1px solid #718096; border-radius: 5px; }}")
+            self._state = state
 
 
 class Dashboard(QtWidgets.QMainWindow):
@@ -489,6 +574,8 @@ class Dashboard(QtWidgets.QMainWindow):
         self.last_sample: dict[str, int] | None = None
         self.last_seq: int | None = None
         self.frame_gaps = 0
+        self.serial_host_discards = 0
+        self.serial_ui_delay_ms = 0.0
         self.status_cards: dict[str, StatusCard] = {}
         self.numeric_cards: dict[str, StatusCard] = {}
         self.graph_history = TelemetryHistory(GRAPH_HISTORY_SECONDS, GRAPH_HISTORY_MAX_SAMPLES)
@@ -852,6 +939,8 @@ class Dashboard(QtWidgets.QMainWindow):
         self.tcp_link_up = False
         self.last_seq = None
         self.frame_gaps = 0
+        self.serial_host_discards = 0
+        self.serial_ui_delay_ms = 0.0
         self.packet_count = 0
         self.data_sample_times.clear()
         self.last_packet_time = None
@@ -952,6 +1041,15 @@ class Dashboard(QtWidgets.QMainWindow):
                     self.packet_status.setText("Not receiving")
                     self.packet_status.setStyleSheet("font-weight: 700; color: #64748b;")
                 self.update_transport_controls()
+        if isinstance(self.reader, SerialReader):
+            now = time.monotonic()
+            lines, self.serial_host_discards = self.reader.inbox.drain(now)
+            if lines:
+                self.serial_ui_delay_ms = max(0.0, (now - lines[-1][1]) * 1000)
+            for raw, received_at in lines:
+                sample = self.consume_packet(raw, None, received_at=received_at)
+                if sample is not None:
+                    latest_sample = sample
         if latest_sample is not None:
             self.consume_sample(latest_sample, record_history=False, hud_already_accumulated=True)
         self.update_packet_status()
@@ -959,11 +1057,12 @@ class Dashboard(QtWidgets.QMainWindow):
         self.hud_page.refresh_quality(link_down=not self.args.demo and self.using_tcp() and not self.tcp_link_up)
 
     def consume_packet(self, raw: bytes, sender: tuple[str, int] | None,
-                       wireless: bool = False) -> dict[str, int] | None:
+                       wireless: bool = False, received_at: float | None = None) -> dict[str, int] | None:
         """Retain incoming chunks and parse complete records across chunk boundaries."""
         self.raw_packets.append(raw)
         self.packet_count += 1
-        self.last_packet_time = time.monotonic()
+        received_at = time.monotonic() if received_at is None else received_at
+        self.last_packet_time = received_at
         if sender is not None:
             self.last_sender = sender
         try:
@@ -980,7 +1079,6 @@ class Dashboard(QtWidgets.QMainWindow):
                 envelope = WirelessRecord.parse(line) if wireless else None
                 sample = parse_t1(envelope.telemetry if envelope else line)
                 if sample is not None:
-                    received_at = time.monotonic()  # connection watchdog only for W1
                     sample_time = received_at
                     if envelope is not None:
                         sample_time, rebooted = self.wireless_timeline.append(envelope)
@@ -1044,6 +1142,20 @@ class Dashboard(QtWidgets.QMainWindow):
         while self.data_sample_times and self.data_sample_times[0] < cutoff:
             self.data_sample_times.popleft()
         self.data_rate.setText(f"Data: {len(self.data_sample_times)} Hz")
+        if isinstance(self.reader, SerialReader):
+            self.data_rate.setText(
+                f"Data: {len(self.data_sample_times)} Hz | UI: {self.serial_ui_delay_ms:.0f} ms "
+                f"| Host discarded: {self.serial_host_discards}")
+            self.data_rate.setToolTip(
+                f"Driver input queue: {self.reader.driver_backlog_bytes} bytes "
+                f"(session peak {self.reader.driver_backlog_peak}). "
+                "UI delay is time since Python received the latest displayed line; "
+                "it excludes USB/driver delay. Host discarded counts complete lines removed "
+                "at 250 ms or 64 KiB to keep the display current. USB drops is the firmware's "
+                "cumulative output-queue counter; sequence gaps can include intentional CLI pauses. "
+                "Absolute device-to-screen age is unknown without MCU timestamps.")
+        else:
+            self.data_rate.setToolTip("")
 
     def consume_sample(self, sample: dict[str, int], record_history: bool = True,
                        hud_already_accumulated: bool = False) -> None:

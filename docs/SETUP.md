@@ -190,6 +190,48 @@ runner, publishes `SCV2-Dashboard.exe`, and publishes its matching checksum.
 - For USB CDC, enable automatic USB telemetry.
 - For a receive-only serial stream, disable automatic USB telemetry.
 
+### USB gets delayed or gaps increase over time
+
+The serial reader drains available bytes in chunks and reassembles complete
+lines independently of UI updates. It retains at most 250 ms / 64 KiB of
+complete lines for the display. During a UI stall, older lines are discarded
+and counted instead of blocking serial reads or replaying a long backlog.
+This bounds application buffering; it does not bound USB or driver latency.
+
+- **UI: … ms** measures Python receipt to UI processing for the latest line.
+  It excludes time spent on the board, USB bus, and in the driver.
+- **Host discarded** counts complete lines discarded from the display buffer.
+  A rising count indicates the UI is falling behind. Graphs and HUD averages
+  omit these lines; the dashboard is a live viewer, not a lossless recorder.
+- Hover over the data rate to see the driver's queued input bytes and session
+  peak. Brief queues of one or several records are normal. A sustained growing
+  queue means Python is not draining the driver fast enough.
+- **USB drops** is the firmware's cumulative telemetry-output drop counter.
+  Watch its change, rather than interpreting a historical nonzero value as a
+  current failure. Host backpressure can also cause firmware drops.
+- **gaps** counts missing T1 sequence numbers. These can include host discards,
+  firmware loss, and deliberate telemetry pauses for CLI commands.
+
+To compare receive strategies without rendering the dashboard, disconnect it
+and run this from the repository root while the USB-connected board stays on:
+
+```powershell
+.\.venv\Scripts\python.exe .\scripts\probe-serial.py --port COM4 --seconds 8 --output usb-probe.json
+```
+
+The probe alternates `readline()` and chunk reads twice, prints the receive
+rate, sequence gaps, firmware-drop counters, queued bytes, CPU time, and
+delivery intervals, then disables its USB telemetry mirror. It sends only
+`telemetry on/off`. Use the actual board COM port; this probe is for USB CDC,
+not a receive-only UART adapter. With un-timestamped T1, neither the probe nor
+the UI can measure absolute acquisition-to-display latency.
+
+If the direct probe is healthy while the UI lags, focus on the dashboard and
+PC load. If both stall, compare dashboard reconnect, USB reconnect, and board
+reset separately before restarting Windows. Record which action restores the
+stream, any driver errors, and the counter changes. A Windows restart alone
+does not isolate the driver because it also restarts Python and the USB session.
+
 ### UDP receives nothing
 
 - Confirm the bridge targets this PC's address and the selected UDP port.
