@@ -20,10 +20,12 @@ controls actually shipped and operating instructions.
   option changes, pinned tool provisioning, opt-in Wi-Fi/recovery, revision-aware
   port markers, stale state, sampled stability guidance and report export exist.
 - UI/programmer failure paths are tested with fake targets. Real downloads and
-  helper/version checks pass. The new Setup programmer must still be walked
-  through on a factory/recovery board with bus-off confirmation; those UI tests
-  do not constitute a new physical flash. Powered robot accuracy/EMI/range and
-  stability thresholds also remain unqualified.
+  helper/version checks pass. STM32 existing-board inspect/backup/program/
+  verify/reconnect now also passes physically through Setup, with map/evidence
+  retained and no additional journal entry on the corrected handoff. Factory-
+  blank bring-up and ESP full-image programming via Setup still require their
+  own hardware walkthroughs. Powered robot accuracy/EMI/range and stability
+  thresholds remain unqualified. See [validation notes](SETUP_VALIDATION_2026-12-09.md).
 - Accepted-window regressor/event emission is **deferred**, not synthesized by
   the dashboard. The tested MCU has only 928 linker-free RAM bytes; extending
   that protocol needs its own measured stack/RAM/timing review. This delivery

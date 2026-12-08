@@ -82,6 +82,7 @@ class ProgrammerTests(unittest.TestCase):
     def test_wrong_chip_size_uid_or_missing_options_is_rejected(self):
         uid=struct.pack('<III',1,2,3)
         self.assertEqual(b.parse_stm_identity(STM_TEXT,uid)['uid'],'000000010000000200000003')
+        self.assertEqual(b.parse_stm_identity(STM_TEXT.replace('Flash size','NVM size'),uid)['flash_bytes'],131072)
         for text in (STM_TEXT.replace('0x468','0x466'),STM_TEXT.replace('128 K','64 K'),STM_TEXT.replace('nBOOT1','something')):
             with self.assertRaises(ValueError):b.parse_stm_identity(text,uid)
         with self.assertRaises(ValueError):b.parse_stm_identity(STM_TEXT,b'\xff'*12)
@@ -105,9 +106,9 @@ class ProgrammerTests(unittest.TestCase):
                 p=Path(folder)/name;p.mkdir();(p/'persistent-before.bin').write_bytes(b'unchanged')
             with patch.object(b,'verified',return_value=True),patch.object(b,'inspect_stm',side_effect=[before,after]),patch.object(b,'tool_command',return_value=['cube']):
                 result=b.program_stm('cube','image',m,before,folder,lambda cmd,**kw:calls.append(cmd))
-        self.assertIn(['-d','image','0x08000000','-v'],[c[-4:] for c in calls])
+        self.assertIn(['-d','image','0x08000000','-v','-rst'],[c[-5:] for c in calls])
         option=next(c[c.index('-ob')+1:] for c in calls if '-ob' in c)
-        self.assertCountEqual(option,['nSWBOOT0=0','nBOOT0=1'])
+        self.assertCountEqual(option,['nSWBOOT0=0','nBOOT0=1','-rst'])
         self.assertFalse(any('-e' in c or 'RDP' in ' '.join(c) for c in calls))
         self.assertFalse(result['boot_verified']);self.assertTrue(result['persistent_readback_equal'])
 
@@ -116,6 +117,13 @@ class ProgrammerTests(unittest.TestCase):
             b.Runner()([sys.executable,'-c','raise SystemExit(3)'])
         with self.assertRaisesRegex(RuntimeError,'timeout'):
             b.Runner()([sys.executable,'-c','import time;time.sleep(10)'],timeout=.1)
+
+    def test_esp_stays_in_bootloader_until_complete_image_verifies(self):
+        identity=b.parse_esp_identity(ESP_TEXT);calls=[]
+        with patch.object(b,'verified',return_value=True),patch.object(b,'inspect_esp',return_value=identity),patch.object(b,'tool_command',return_value=['esptool']):
+            b.program_esp('esptool','COM-test','image',b.load_bundle(),identity,lambda cmd,**kwargs:calls.append(cmd))
+        self.assertEqual(calls[0][calls[0].index('--after')+1],'no_reset')
+        self.assertIn('verify_flash',calls[1]);self.assertNotIn('--after',calls[1])
 
 
 class StateTests(unittest.TestCase):
@@ -185,6 +193,20 @@ class SetupUiTests(unittest.TestCase):
                 page.sample_at=time.monotonic()-4;page.refresh();self.assertIn('stale',page.port_labels['bus'][1].text())
                 self.assertFalse(w.adaptive.reset.isEnabled())
                 self.assertIsNone(page.job)
+            finally:w.close();self.app.processEvents()
+
+    def test_missing_selected_stm32_does_not_switch_to_esp_com(self):
+        from types import SimpleNamespace
+        esp=SimpleNamespace(device='COM5',description='ESP USB',vid=0x10c4,pid=0xea60)
+        stm=SimpleNamespace(device='COM8',description='STM32 USB',vid=0x0483,pid=0x5740)
+        with tempfile.TemporaryDirectory() as folder,patch.object(b,'data_root',return_value=Path(folder)),patch('scv2_dashboard.list_ports.comports',return_value=[esp,stm]) as ports:
+            args=argparse.Namespace(demo=False,exit_after=None,transport='serial',baud=115200,port=None,udp_port=14551,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3)
+            w=Dashboard(args)
+            try:
+                self.assertEqual(w.selected_port(),'COM8')
+                ports.return_value=[esp];w.refresh_ports();self.assertEqual(w.selected_port(),'COM8')
+                self.assertIn('waiting',w.port_combo.currentText())
+                ports.return_value=[esp,stm];w.refresh_ports();self.assertEqual(w.selected_port(),'COM8')
             finally:w.close();self.app.processEvents()
 
 

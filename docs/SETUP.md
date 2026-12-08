@@ -51,11 +51,16 @@ the report explicitly records that limitation. It does not reconstruct missing
 observations. Idle time and flat parameters without gain eligibility never
 produce a completion claim. Graphs remain paused by default and draw at 2 Hz.
 
-The packaged Setup controls were exercised with fake programmers and the real
-verified image; public downloads, official helper provisioning and tool version
-checks were also exercised. A destructive factory-board walkthrough through
-the new UI and powered robot/radio qualification remain to be performed. The
-installed firmware itself passed the earlier bus-off boot/USB/Wi-Fi checks.
+The Setup controls were exercised with fake programmers and real verified
+images; public downloads, official helper provisioning and tool version checks
+also pass. A real, already-programmed STM32 completed inspect/backup/program/
+verify/reconnect through Setup with the same UID, boot settings, all four map
+values and 440 accepted observations retained. The download command resets
+before debugger detach; the repeated trial added no crash-journal entry.
+See [hardware validation notes](SETUP_VALIDATION_2026-12-09.md). Factory-blank
+bring-up, ESP full programming through the new UI, and powered robot/radio
+qualification remain separate checks. The tested firmware pair itself passed
+the earlier bus-off USB/Wi-Fi interoperability checks.
 
 This guide covers the desktop application owned by this repository. The
 [SCV2 firmware repository](https://github.com/weiliangng/scv2) remains

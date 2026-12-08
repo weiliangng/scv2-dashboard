@@ -192,7 +192,7 @@ def tool_command(path):
 
 def parse_stm_identity(text, uid_bytes):
     device=re.search(r'Device ID\s*:\s*(0x[0-9a-f]+)',text,re.I)
-    flash=re.search(r'Flash size\s*:\s*(\d+)\s*K',text,re.I)
+    flash=re.search(r'(?:Flash|NVM) size\s*:\s*(\d+)\s*K',text,re.I)
     probe=re.search(r'ST-LINK\s+SN\s*:\s*(\w+)',text,re.I)
     if not device or int(device[1],16)!=0x468 or not flash or int(flash[1])!=128 or not probe:
         raise ValueError('Expected STM32G431, device 0x468, 128 KiB and a uniquely identified ST-LINK')
@@ -230,10 +230,12 @@ def program_stm(cube,image,m,inspected,folder,run):
     current=inspect_stm(cube,Path(folder)/'recheck',run,inspected['probe'])
     if current['uid']!=inspected['uid']:raise ValueError('STM32 changed since inspection; inspect the new board first')
     cmd=tool_command(cube)+['-c','port=SWD','mode=UR','freq=1000','sn='+current['probe']]
-    run(cmd+['-d',image,'0x08000000','-v'],timeout=120)
+    # Reset before disconnecting the debugger: the RAM flash loader can contain
+    # a debug trap and must not be left as the running application on detach.
+    run(cmd+['-d',image,'0x08000000','-v','-rst'],timeout=120)
     expected=m['devices']['stm32']['profile']['option_bytes']
     changes=[f'{k}={v}' for k,v in expected.items() if current['options'][k]!=v]
-    if changes:run(cmd+['-ob']+changes,timeout=90)
+    if changes:run(cmd+['-ob']+changes+['-rst'],timeout=90)
     after=inspect_stm(cube,Path(folder)/'after',run,current['probe'])
     if after['uid']!=current['uid'] or after['options']!=expected:raise ValueError('Identity/option-byte readback mismatch')
     before=(Path(folder)/'recheck/persistent-before.bin').read_bytes()
@@ -260,7 +262,8 @@ def program_esp(esp,port,image,m,identity,run):
     if not verified(image,a):raise ValueError('ESP image is not the verified bundle image')
     if inspect_esp(esp,port,run)!=identity:raise ValueError('ESP changed since inspection')
     cmd=tool_command(esp)+['--chip','esp32','--port',port,'--baud','460800']
-    run(cmd+['write_flash','--flash_mode','dio','--flash_freq','40m','--flash_size','4MB','0x0',image],timeout=180)
+    # Do not let normal boot initialize NVS/RF data before verifying a complete image.
+    run(cmd+['--after','no_reset','write_flash','--flash_mode','dio','--flash_freq','40m','--flash_size','4MB','0x0',image],timeout=180)
     run(cmd+['verify_flash','0x0',image],timeout=120)
     return {'programmed':True,'identity':identity,'boot_verified':False,'next':'Check bridge /status identity, then fresh STM32 T2/D1 over TCP.'}
 

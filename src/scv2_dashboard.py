@@ -984,17 +984,23 @@ class Dashboard(QtWidgets.QMainWindow):
         self.board_calibration.start('checkpoint')
 
     def refresh_ports(self) -> None:
-        selected = self.port_combo.currentText()
+        selected = self.selected_port() or self.args.port
         self.port_combo.clear()
         ports = list(list_ports.comports())
         self.port_combo.addItems([f"{port.device} — {port.description}" for port in ports])
-        if self.args.port and not ports:
-            self.port_combo.addItem(self.args.port)
-        for index in range(self.port_combo.count()):
-            if self.args.port and self.port_combo.itemText(index).startswith(self.args.port):
-                self.port_combo.setCurrentIndex(index)
-            elif selected and self.port_combo.itemText(index) == selected:
-                self.port_combo.setCurrentIndex(index)
+        if not selected:
+            stm=[p.device for p in ports if getattr(p,'vid',None)==0x0483 and getattr(p,'pid',None)==0x5740]
+            if len(stm)==1:selected=stm[0]
+        if selected:
+            found=next((i for i,p in enumerate(ports) if p.device==selected),None)
+            if found is None:
+                # Re-enumeration must not silently redirect a selected STM32 to an ESP console.
+                self.port_combo.addItem(f'{selected} — waiting for device')
+                found=self.port_combo.count()-1
+            self.port_combo.setCurrentIndex(found)
+        else:
+            self.port_combo.setCurrentIndex(-1)
+            self.port_combo.setPlaceholderText('Select the intended device')
         if hasattr(self,'setup'):self.setup.refresh_esp_ports()
 
     def selected_port(self) -> str:
