@@ -58,9 +58,12 @@ verify/reconnect through Setup with the same UID, boot settings, all four map
 values and 440 accepted observations retained. The download command resets
 before debugger detach; the repeated trial added no crash-journal entry.
 See [hardware validation notes](SETUP_VALIDATION_2026-12-09.md). Factory-blank
-bring-up, ESP full programming through the new UI, and powered robot/radio
-qualification remain separate checks. The tested firmware pair itself passed
-the earlier bus-off USB/Wi-Fi interoperability checks.
+bring-up and powered robot/radio qualification remain separate checks. ESP
+inspection/full-image programming/verification also passed through Setup after
+a USB power-cycle, with its expected build and AP name confirmed over USB.
+The actual Setup Wi-Fi join/status/pairing/TCP/logging/restore sequence also
+passed at 100 Hz with zero sequence gaps or recording drops; the primary
+Internet network was restored automatically.
 
 This guide covers the desktop application owned by this repository. The
 [SCV2 firmware repository](https://github.com/weiliangng/scv2) remains

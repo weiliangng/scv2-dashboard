@@ -57,8 +57,19 @@ The exact rc2 image previously passed physical UART/HTTP/TCP/Wi-Fi/dashboard
 interoperability checks. The new Setup ESP inspection reached a real error path:
 COM5 enumerated, but both standalone and previously working Python esptool 4.11.0
 received no bootloader data; an EN reset also produced no USB boot output.
-No flash write was reached. Hardware power-cycle/manual BOOT recovery is pending.
-This is not reported as a successful new ESP programmer test.
+No flash write was reached in that failed attempt. After the user power-cycled
+ESP USB, the actual Setup buttons successfully identified the classic ESP32 and
+4 MB flash, wrote the exact full image, verified it before final boot, and
+confirmed the expected source fingerprint and unique AP name over USB. No
+manual BOOT press or eFuse write was needed.
+
+The real Setup Wi-Fi flow then joined the bridge on the primary adapter under
+the user's existing permission, checked HTTP identity, received live T2/D1 at
+100.0001 Hz with zero sequence gaps or recorder drops/errors, saved an explicit
+bridge/STM32 pairing locally, and restored the previous network automatically.
+Wireless calibration mutation controls remained disabled. The temporary WLAN
+profile and restoration record were removed on success. No powered load was
+enabled; the board remained in UVLO with switching off.
 
 The ESP programming command keeps the loader active after write and performs
 full-image verification before final reset, so normal boot cannot change NVS
