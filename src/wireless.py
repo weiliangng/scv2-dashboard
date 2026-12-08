@@ -15,7 +15,7 @@ class WirelessRecord:
     @classmethod
     def parse(cls, line: str) -> "WirelessRecord":
         parts = line.strip().split(",", 5)
-        if len(parts) != 6 or parts[0] != "W1" or not parts[5].startswith("T1,"):
+        if len(parts) != 6 or parts[0] != "W1" or not parts[5].startswith(("T1,","T2,")):
             raise ValueError("TCP requires W1 timestamped telemetry; update the ESP bridge firmware")
         if any(not part.isascii() or not part.isdecimal() for part in parts[1:5]):
             raise ValueError("W1 metadata must contain unsigned decimal integers")

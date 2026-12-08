@@ -21,6 +21,7 @@ Install `uv`, then run from the repository root:
 
 ```powershell
 uv venv --python 3.14 .venv
+# Clone scv2 beside scv2-dashboard first; requirements install its shared package.
 uv pip install --python .\.venv\Scripts\python.exe -r .\requirements-build.txt
 .\.venv\Scripts\python.exe .\src\scv2_dashboard.py --self-test
 & ".\Start SCV2 Dashboard.cmd"
@@ -85,6 +86,17 @@ Virtual energy is shown only when the active control decision is CAN or UART
 and the corresponding energy value is valid and fresh. An unavailable value
 creates a gap rather than being displayed as zero.
 
+## Test Lab
+
+Select an experiment and algorithm in one panel, then run. Scenario selection
+applies immediately without resetting the algorithm or imported calibration.
+Test Lab includes the 60 s startup drive and the same continuous 210 s
+calibration/retention sequence used by CLI validation, with an optional
+frozen-calibration comparison. Results show control, gains/offsets with injected
+references, learning diagnostics and retention drift. Export creates a report
+from the displayed plots and exact data. Real robot recording/playback has its
+own passive workspace. See [the Test Lab workflow](docs/TEST_LAB.md).
+
 ## Connections
 
 - Board USB CDC: select USB serial. The displayed 115200 baud value is a host
@@ -105,7 +117,7 @@ creates a gap rather than being displayed as zero.
 The TCP HUD says **Receiving**, not that buffered data is current. Without clock
 synchronization, absolute delivery age is unknown. PC time is used only for
 wireless connection/receipt timeouts, never to construct the wireless graph.
-Hover over **ESP: … Hz** for the bridge queue age and drop/error counter.
+Hover over **ESP: â€¦ Hz** for the bridge queue age and drop/error counter.
 
 Before hardware testing, a human must confirm the actual pin-to-signal wiring,
 logic voltage, and common ground. Do not infer the physical connection from
@@ -134,3 +146,54 @@ Historical `dashboard-v1.0.x` tags and releases remain in
 [weiliangng/scv2](https://github.com/weiliangng/scv2).
 
 See [docs/PROTOCOL.md](docs/PROTOCOL.md) for the firmware-facing contract.
+
+
+## Learned board calibration
+
+Current T2 firmware reports the live learned map in **Board calibration**:
+charge/discharge gains and offsets, applied DAC A/B, PI state, packet holdover,
+map/checkpoint versions, uncertainty and saved/pending status. **Save learned
+checkpoint** sends `learn save` through the existing USB command transaction;
+the STM32 waits for a quiet SWEN-off window. T1 recordings are still supported
+and explicitly show that calibration is not reported.
+
+Healthy-CAN command gaps use 50 W before the first command or the last received
+budget minus 5 W afterward. Learning/PI integration freeze and the fast learned
+map remains in use. Complete link loss retains shutdown/source arbitration.
+Graphs/HUD and recorded T2 measurement exports reflect these separate states.
+The simulator defaults to the exact C PI/weighted fit via its native library;
+build `../scv2/simulation/build-policy-test.ps1` before source simulation or packaging.
+
+## Recording and plot updates
+
+**Connect** now starts a complete ingress recording automatically in `sessions/`
+beside the executable (or in this repository for source runs). It captures serial,
+UDP or TCP bytes before display buffering/discards. **Test Lab → Robot sessions**
+can start a new recording in another folder, stop recording, or open a saved one.
+`session.json` includes recorder drop/error counts; `ingress.jsonl` preserves raw
+bytes, receipt timing and connection/command events. Disk use grows with duration.
+
+**Export results** on real telemetry copies a complete flushed prefix without
+stopping capture. The export contains:
+
+- `raw_session/`: replayable ingress snapshot and metadata;
+- `telemetry.csv`: every received T1/T2 field, including raw ADC/DAC counts,
+  applied DIR/SWEN, learned map, PI, faults, freshness and queue counters;
+- `measurements.csv`: derived engineering values plus reported T2 extensions;
+- `export_info.json`: sample count, sequence gaps, decode errors and provenance.
+
+T1 exports leave unavailable T2 columns blank. Logging preserves everything that
+arrives; it cannot reconstruct samples lost on the board or transport. Raw ADC
+columns are telemetry snapshots, not a 50 kHz stream. The MCU learner integrates
+many ISR samples per observation, so T2 alone cannot replay the fit exactly.
+The local simulator manifest is not the connected board's firmware identity.
+
+Live plots start **paused**. Use **Refresh visible plots**, or enable **Live plots
+(2 Hz)**. Numeric status and recording continue independently. Hidden plots skip
+redraws; live Lab/Board calibration display buffers hold up to 6,000 samples and
+the Lab plots use the most recent 60 seconds. Full recordings and completed
+simulation exports retain their full data. Simulation still draws results only
+after calculation finishes.
+
+See [live capture and rendering checks](docs/LIVE_CAPTURE_CHECKS.md) for the
+physical USB recording check, rendering measurements and regression coverage.

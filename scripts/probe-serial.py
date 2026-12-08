@@ -36,7 +36,7 @@ def measure(port, mode, seconds):
                     if sample:
                         records.append(sample)
                         arrivals.append(now)
-                    elif text.startswith('T1,'):
+                    elif text.startswith(('T1,','T2,')):
                         malformed += 1
             elapsed = time.monotonic() - started
             cpu = time.process_time() - cpu_started

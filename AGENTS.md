@@ -13,3 +13,10 @@
   checksums.
 - USB CLI commands can control physical hardware. Do not infer wiring; require
   the human to specify which physical pin connects to each signal or device.
+
+- Close running SCV2 dashboard instances when replacing the app, then overwrite
+  `SCV2-Dashboard.exe`. Do not create alternate-named executables for development builds.
+- Test Lab uses one experiment selector and one algorithm selector. Selecting an
+  experiment applies it immediately and preserves the selected algorithm and seed.
+  Keep CLI and Lab retention experiments on the shared simulation experiment code.
+  Verify actual controls, readable rendered layouts and exported plot/data parity.

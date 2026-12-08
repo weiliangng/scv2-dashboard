@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Live SCV2 T1 telemetry dashboard with an optional USB CDC CLI.
+"""Live SCV2 T1/T2 telemetry dashboard with an optional USB CDC CLI.
 
 The dashboard-facing wire contract is documented in ``docs/PROTOCOL.md``.
-This program deliberately accepts only that fixed T1 schema.
+T1 remains fixed; T2 appends the explicitly versioned controller diagnostics.
 """
 
 from __future__ import annotations
@@ -25,6 +25,9 @@ from serial.tools import list_ports
 
 from hud import HudPage
 from wireless import WirelessRecord, WirelessTimeline
+from lab_page import TestLab
+from adaptive_page import AdaptivePage
+from scv2_sim.settings import telemetry_extension_fields
 
 
 @dataclass(frozen=True)
@@ -53,7 +56,7 @@ FIELDS = (
     Field("mode_req", "Requested mode"), Field("decision", "Control decision"),
     Field("swen_req", "SWEN request"), Field("safe", "Safety"), Field("uvlo", "UVLO"),
     Field("fault_latched", "Fault latch"), Field("fault_bits", "Fault bits"),
-    Field("fault_healthy_ms", "Fault recovery", "ms"), Field("can_bus", "CAN bus"),
+    Field("fault_healthy_ms", "Fault recovery", "ms"), Field("can_bus", "CAN RX activity"),
     Field("can_p", "CAN power", "W"), Field("can_p_valid", "CAN power valid"),
     Field("can_p_fresh", "CAN power fresh"), Field("can_e", "CAN energy", "J"),
     Field("can_e_valid", "CAN energy valid"), Field("can_e_fresh", "CAN energy fresh"),
@@ -72,6 +75,7 @@ FIELDS = (
     Field("cap_dV_mV_min", "Last voltage gain", "mV/min"),
     Field("can_tx_enqueue_fail", "CAN TX enqueue failures"),
 )
+T2_FIELDS = FIELDS + tuple(Field(name,name.replace("_"," ")) for name in telemetry_extension_fields())
 FIELD_BY_NAME = {field.name: field for field in FIELDS}
 
 VALIDITY_FIELD = {
@@ -102,7 +106,7 @@ MODE_OUT = ("BITS 00", "ALGORITHM", "BITS 10", "BITS 11")
 GRAPH_SWEEP_SECONDS = 30.0
 GRAPH_HISTORY_SECONDS = GRAPH_SWEEP_SECONDS
 GRAPH_HISTORY_MAX_SAMPLES = 3_600
-GRAPH_REFRESH_HZ = 15.0
+GRAPH_REFRESH_HZ = 2.0
 CAN_DECISION = DECISION.index("CAN")
 UART_DECISION = DECISION.index("UART")
 
@@ -135,6 +139,8 @@ def graph_values(sample: dict[str, int]) -> tuple[float, float, float, float, fl
         p_limit = float(sample["uart_p"])
     elif sample["decision"] == CAN_DECISION and sample["can_p_valid"] and sample["can_p_fresh"]:
         p_limit = float(sample["can_p"])
+    if sample["decision"] == CAN_DECISION and sample.get("feedback") in (2, 3):
+        p_limit = sample["held_budget_mW"] / 1000 + (-5 if sample["feedback"] == 3 else 0)
     p_cap = sample["vc_mV"] * sample["io_mA"] / 1_000_000.0
     p_req = float(sample["pset_W"]) - p_chassis
     return energy, vcap, p_chassis, p_limit, p_cap, p_req
@@ -193,12 +199,13 @@ class TelemetryHistory:
 def parse_t1(line: str) -> dict[str, int] | None:
     """Parse one complete T1 CSV line; unrelated CLI output is ignored."""
     parts = line.strip().split(",")
-    if not parts or parts[0] != "T1":
+    if not parts or parts[0] not in ("T1","T2"):
         return None
-    if len(parts) != len(FIELDS) + 1:
-        raise ValueError(f"T1 has {len(parts) - 1} values; expected {len(FIELDS)}")
+    fields=FIELDS if parts[0]=="T1" else T2_FIELDS
+    if len(parts) != len(fields) + 1:
+        raise ValueError(f"{parts[0]} has {len(parts) - 1} values; expected {len(fields)}")
     try:
-        return {field.name: int(value, 10) for field, value in zip(FIELDS, parts[1:], strict=True)}
+        return {field.name: int(value, 10) for field, value in zip(fields, parts[1:], strict=True)}
     except ValueError as exc:
         raise ValueError("T1 contains a non-integer value") from exc
 
@@ -294,6 +301,7 @@ class SerialReader(threading.Thread):
         super().__init__(name="scv2-serial-reader", daemon=True)
         self.port, self.baud, self.enable_telemetry, self.events = port, baud, enable_telemetry, events
         self.stop_requested = threading.Event()
+        self.capture = None
         self.commands: queue.Queue[str] = queue.Queue()
         self._serial: serial.Serial | None = None
         self._started_telemetry = False
@@ -316,6 +324,8 @@ class SerialReader(threading.Thread):
 
     def _write_cli(self, command: str) -> None:
         assert self._serial is not None
+        if self.capture is not None:
+            self.capture.record("serial",event="command: "+command)
         data = command.encode("utf-8") + b"\r\n"
         if self._serial.write(data) != len(data):
             raise serial.SerialTimeoutException("Incomplete CLI write")
@@ -331,6 +341,7 @@ class SerialReader(threading.Thread):
                 raise InterruptedError("Disconnected while waiting for the CLI response.")
             chunk = self._serial.read(256)
             if chunk:
+                if self.capture is not None: self.capture.record("serial",chunk)
                 response.extend(chunk)
                 if self.CLI_PROMPT in response:
                     return response.decode("utf-8", errors="replace")
@@ -372,6 +383,7 @@ class SerialReader(threading.Thread):
             if self.enable_telemetry:
                 self._write_cli("telemetry on")
                 self._started_telemetry = True
+            if self.capture is not None: self.capture.record("serial",event="connect")
             self._emit(("connected", self.port))
             while not self.stop_requested.is_set():
                 try:
@@ -392,6 +404,7 @@ class SerialReader(threading.Thread):
                 if not raw:
                     continue
                 received_at = time.monotonic()
+                if self.capture is not None: self.capture.record("serial",raw,received_at)
                 try:
                     for line in parser.feed(raw):
                         self.inbox.append(line + b"\n", received_at)
@@ -430,6 +443,7 @@ class UdpReader(threading.Thread):
         super().__init__(name="scv2-udp-reader", daemon=True)
         self.port, self.events = port, events
         self.stop_requested = threading.Event()
+        self.capture = None
         self._socket: socket.socket | None = None
 
     def stop(self) -> None:
@@ -441,12 +455,14 @@ class UdpReader(threading.Thread):
             self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self._socket.bind(("", self.port))
             self._socket.settimeout(0.2)
+            if self.capture is not None: self.capture.record("udp",event="connect")
             self.events.put(("connected", f"UDP :{self.port}"))
             while not self.stop_requested.is_set():
                 try:
                     raw, sender = self._socket.recvfrom(65_535)
                 except TimeoutError:
                     continue
+                if self.capture is not None: self.capture.record("udp",raw)
                 self.events.put(("packet", raw, sender))
         except OSError as exc:
             self.events.put(("error", str(exc)))
@@ -464,6 +480,7 @@ class TcpReader(threading.Thread):
         self.host, self.port, self.events = host, port, events
         self.idle_timeout = idle_timeout
         self.stop_requested = threading.Event()
+        self.capture = None
         self._socket: socket.socket | None = None
 
     def stop(self) -> None:
@@ -493,6 +510,7 @@ class TcpReader(threading.Thread):
                     with socket.create_connection((self.host, self.port), timeout=1.0) as connection:
                         self._socket = connection
                         connection.settimeout(0.2)
+                        if self.capture is not None: self.capture.record("tcp",event="tcp_session")
                         self._emit(("tcp_session", endpoint))
                         last_received = time.monotonic()
                         while not self.stop_requested.is_set():
@@ -505,6 +523,7 @@ class TcpReader(threading.Thread):
                             if not raw:
                                 raise ConnectionError("Bridge closed the stream")
                             last_received = time.monotonic()
+                            if self.capture is not None: self.capture.record("tcp",raw,last_received)
                             if not self._emit(("wireless_packet", raw)):
                                 break
                 except OSError as exc:
@@ -556,6 +575,17 @@ class Dashboard(QtWidgets.QMainWindow):
     def __init__(self, args: argparse.Namespace) -> None:
         super().__init__()
         self.args = args
+        # Offscreen Windows sessions can otherwise resolve "Sans Serif" to a
+        # missing font. Register the installed system font for reproducible UI QA.
+        app = QtWidgets.QApplication.instance()
+        if sys.platform == 'win32' and app.font().family() == 'Sans Serif':
+            import os
+            from pathlib import Path
+            font_path = Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts/segoeui.ttf'
+            font_id = QtGui.QFontDatabase.addApplicationFont(str(font_path))
+            families = QtGui.QFontDatabase.applicationFontFamilies(font_id) if font_id >= 0 else []
+            if families:
+                app.setFont(QtGui.QFont(families[0], 9))
         self.events: queue.Queue = queue.Queue(maxsize=2000)
         self.reader: SerialReader | UdpReader | TcpReader | None = None
         self.stream_parser = NewlineStreamParser()
@@ -675,10 +705,23 @@ class Dashboard(QtWidgets.QMainWindow):
         controls.addWidget(self.connect_button)
         controls.addWidget(self.auto_telemetry)
         controls.addStretch(1)
-        controls.addWidget(self.connection)
-        controls.addWidget(self.packet_status)
-        controls.addWidget(self.data_rate)
         root_layout.addLayout(controls)
+        # Connected counters grow; keep them from widening the transport toolbar.
+        status_row = QtWidgets.QHBoxLayout()
+        for label in (self.connection, self.packet_status, self.data_rate):
+            label.setWordWrap(True)
+            status_row.addWidget(label, 1)
+        root_layout.addLayout(status_row)
+        self.plot_controls=QtWidgets.QWidget()
+        plot_bar=QtWidgets.QHBoxLayout(self.plot_controls);plot_bar.setContentsMargins(0,0,0,0)
+        self.live_plots=QtWidgets.QCheckBox('Live plots (2 Hz)');self.live_plots.setChecked(False)
+        self.live_plots.setToolTip('Plot drawing is optional. Full telemetry logging and numeric status continue while paused.')
+        refresh_plots=QtWidgets.QPushButton('Refresh visible plots')
+        refresh_plots.clicked.connect(self.refresh_visible_plots)
+        self.live_plots.toggled.connect(lambda _:self.refresh_visible_plots())
+        plot_bar.addWidget(self.live_plots);plot_bar.addWidget(refresh_plots)
+        plot_bar.addWidget(QtWidgets.QLabel('Live plots start paused; telemetry logging continues independently.'));plot_bar.addStretch(1)
+        root_layout.addWidget(self.plot_controls)
 
         self.tabs = QtWidgets.QTabWidget()
         self.tabs.addTab(self._live_values_page(), "Values")
@@ -688,9 +731,14 @@ class Dashboard(QtWidgets.QMainWindow):
         self.tabs.addTab(self.graphs_page, "Graphs")
         self.tabs.addTab(self._status_page(), "Status")
         self.tabs.addTab(self._command_page(), "USB CLI")
+        self.lab = TestLab(self)
+        self.tabs.addTab(self.lab, "Test Lab")
+        self.adaptive=AdaptivePage(self.save_learned_checkpoint,lambda:self.live_plots.isChecked())
+        self.tabs.addTab(self.adaptive,"Board calibration")
         self.tabs.currentChanged.connect(self._tab_changed)
         root_layout.addWidget(self.tabs)
         self.update_transport_controls()
+        self.plot_controls.hide()
 
     def using_udp(self) -> bool:
         return self.transport_combo.currentData() == "udp"
@@ -718,6 +766,7 @@ class Dashboard(QtWidgets.QMainWindow):
             widget.setEnabled(not connected)
         self.transport_combo.setEnabled(not connected)
         command_available = self.serial_connected and self.auto_telemetry.isChecked()
+        if hasattr(self,"adaptive"):self.adaptive.set_command_enabled(command_available)
         self.command_input.setEnabled(command_available)
         self.command_button.setEnabled(command_available)
         if command_available:
@@ -819,8 +868,14 @@ class Dashboard(QtWidgets.QMainWindow):
         return page
 
     def _tab_changed(self, _index: int) -> None:
-        if self.tabs.currentWidget() is self.graphs_page:
-            self.refresh_graphs(force=True)
+        self.plot_controls.setVisible(self.tabs.currentWidget() in (self.graphs_page,self.lab,self.adaptive))
+        self.refresh_visible_plots()
+
+    def refresh_visible_plots(self) -> None:
+        current=self.tabs.currentWidget()
+        if current is self.graphs_page:self.refresh_graphs(force=True)
+        elif current is self.lab:self.lab.tick(force=True)
+        elif current is self.adaptive:self.adaptive.render_plots(force=True)
 
     def clear_graph_history(self) -> None:
         self.graph_history.clear()
@@ -841,7 +896,7 @@ class Dashboard(QtWidgets.QMainWindow):
     def refresh_graphs(self, force: bool = False) -> None:
         if self.tabs.currentWidget() is not self.graphs_page:
             return
-        if not force and not self.graphs_dirty:
+        if not force and (not self.live_plots.isChecked() or not self.graphs_dirty):
             return
 
         elapsed, *series = self.graph_history.snapshot()
@@ -911,6 +966,10 @@ class Dashboard(QtWidgets.QMainWindow):
         self.command_hint.setText(f"Running: {command}")
         self.reader.submit_command(command)
 
+    def save_learned_checkpoint(self):
+        if not isinstance(self.reader,SerialReader) or not self.serial_connected or not self.auto_telemetry.isChecked():return
+        self.command_input.setText('learn save');self.send_command()
+
     def refresh_ports(self) -> None:
         selected = self.port_combo.currentText()
         self.port_combo.clear()
@@ -928,6 +987,9 @@ class Dashboard(QtWidgets.QMainWindow):
         return self.port_combo.currentText().split(" — ", 1)[0].strip()
 
     def toggle_connection(self) -> None:
+        if self.reader is None and (self.lab.worker is not None or self.lab.playing):
+            QtWidgets.QMessageBox.warning(self, "Test Lab active", "Stop simulation/playback before connecting a live source.")
+            return
         if self.reader is not None:
             self.reader.stop()
             self.connect_button.setEnabled(False)
@@ -967,6 +1029,15 @@ class Dashboard(QtWidgets.QMainWindow):
                 return
             self.reader = SerialReader(port, self.baud.value(), self.auto_telemetry.isChecked(), self.events)
             self.connection.setText(f"Connecting to {port}…")
+        try:
+            endpoint=(f'{self.tcp_host.text()}:{self.tcp_port.value()}' if self.using_tcp() else
+                      f'UDP :{self.udp_port.value()}' if self.using_udp() else self.selected_port())
+            self.lab.begin_live_capture(endpoint)
+        except (OSError,ValueError) as exc:
+            self.reader=None
+            QtWidgets.QMessageBox.warning(self,'Telemetry recording unavailable',str(exc))
+            return
+        self.reader.capture = self.lab.recorder
         self.reader.start()
         self.connect_button.setText("Disconnect")
         self.packet_status.setText("Waiting for packets…")
@@ -1031,6 +1102,8 @@ class Dashboard(QtWidgets.QMainWindow):
                     self.command_hint.setText("Command failed; attempted to restore USB telemetry.")
                 self.update_transport_controls()
             elif event == "disconnected":
+                self.lab.recorder.record(self.transport_combo.currentData(),event="disconnect")
+                self.lab.recorder.stop()
                 self.reader = None
                 self.serial_connected = False
                 self.tcp_link_up = False
@@ -1096,6 +1169,8 @@ class Dashboard(QtWidgets.QMainWindow):
                     self.last_seq = sample["seq"]
                     if envelope is None:
                         self.data_sample_times.append(received_at)
+                    self.adaptive.observe_sample(sample)
+                    self.lab.live_sample(sample, sample_time, (id(self.reader), envelope.boot_id if envelope else None))
                     self.record_graph_sample(sample, sample_time)
                     self.hud_page.accumulate_sample(sample, received_at)
                     latest_sample = sample
@@ -1160,8 +1235,10 @@ class Dashboard(QtWidgets.QMainWindow):
     def consume_sample(self, sample: dict[str, int], record_history: bool = True,
                        hud_already_accumulated: bool = False) -> None:
         if record_history:
+            self.lab.live_sample(sample, time.monotonic(), "demo" if self.args.demo else "direct")
             self.record_graph_sample(sample)
         self.last_sample = sample
+        self.adaptive.set_sample(sample)
         self.hud_page.set_sample(sample, already_accumulated=hud_already_accumulated)
         for name, card in self.numeric_cards.items():
             if name == "cap_energy_mJ":
@@ -1189,12 +1266,13 @@ class Dashboard(QtWidgets.QMainWindow):
             card.set_state(text, state)
         if not self.using_tcp() or self.tcp_link_up:
             label = "Receiving" if self.using_tcp() else "Live"
-            self.connection.setText(f"{label} — gaps: {self.frame_gaps}  |  T1 sequence: {sample['seq']}")
+            self.connection.setText(f"{label} — gaps: {self.frame_gaps}  |  Telemetry sequence: {sample['seq']}")
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:  # noqa: N802
         if self.reader is not None:
             self.reader.stop()
             self.reader.join(timeout=1.0)
+        self.lab.shutdown()
         event.accept()
 
 
@@ -1240,6 +1318,8 @@ def enum_text(values: tuple[str, ...], value: int) -> str:
 def self_test() -> None:
     from hud import bar_geometry, hud_values
     from hud_config import HUD_CONFIG
+    from lab_core import measurement_row
+    assert measurement_row(0,demo_sample(0))["seq"] == 0
 
     hud_sample = {**demo_sample(0), "vc_mV": 26300, "vb_mV": 24000,
                   "il_mA": 10000, "io_mA": -2500}
@@ -1330,10 +1410,13 @@ def self_test() -> None:
     command_reader._run_command("status")
     assert fake_serial.writes == [b"telemetry off\r\n", b"status\r\n", b"telemetry on\r\n"]
     assert command_events.get_nowait() == ("command_result", "status", "status output\r\nscv2> ", None)
-    print("T1/W1 parsers, ESP timeline, HUD model/geometry, graph history, stream buffering, and USB CLI self-test passed.")
+    print("T1/T2/W1 parsers, ESP timeline, HUD model/geometry, graph history, stream buffering, and USB CLI self-test passed.")
 
 
 def main() -> int:
+    if len(sys.argv)==4 and sys.argv[1]=='--controller-simulator':
+        from controller_simulator import run_controller_process
+        return run_controller_process(sys.argv[2],sys.argv[3])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", help="COM port to open, for example COM8")
     parser.add_argument("--baud", type=int, default=115200)
@@ -1354,6 +1437,8 @@ def main() -> int:
         parser.error("--packet-timeout must be positive")
     if args.self_test:
         self_test()
+        from simulator_client import verify_simulator_process
+        verify_simulator_process()
         return 0
     app = QtWidgets.QApplication(sys.argv)
     app.setStyle("Fusion")

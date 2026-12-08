@@ -69,6 +69,9 @@ def hud_values(sample: dict[str, int], cfg: HudConfig = HUD_CONFIG,
         budget, source = float(sample["uart_p"]), "UART"
     elif sample["can_p_valid"] and sample["can_p_fresh"]:
         budget, source = float(sample["can_p"]), "CAN"
+    if sample["mode_req"] == 0 and sample.get("can_link") and sample.get("feedback") in (2, 3):
+        budget = sample["held_budget_mW"] / 1000 + (-5 if sample["feedback"] == 3 else 0)
+        source = "CAN startup default" if sample["feedback"] == 2 else "CAN held budget (-5 W)"
     status = (sample["fault_bits"] & 0x03) | (
         0x04 if sample["can_p_valid"] and sample["can_p_fresh"] else 0)
     return HudValues(voltage, load, current, energy,

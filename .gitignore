@@ -6,3 +6,5 @@ __pycache__/
 *.exe
 *.sha256
 .idea/
+
+sessions/

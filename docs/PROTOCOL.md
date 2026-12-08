@@ -47,7 +47,45 @@ cap_dV_mV_min, can_tx_enqueue_fail
 
 The decoder and display units are defined alongside `FIELDS` in
 `src/scv2_dashboard.py`. An incompatible future format should use a new record
-prefix such as `T2`; it must not silently change `T1`.
+prefix; T2 below is the current extension and does not change T1.
+
+## T2 telemetry
+
+Current firmware emits `T2` with exactly **93 integers**: all 69 T1 fields above
+in unchanged order and units, followed by these 24 fields:
+
+```text
+algo, feedback, held_budget_mW, pi_trim_mW, pi_z_mW, learn_flags, map_ver, checkpoint_gen, gain_p_ppm, offset_p_uA, gain_n_ppm, offset_n_uA, a_p_mcount, b_p_mcount, a_n_mcount, b_n_mcount, windows_p, windows_n, learn_accept, learn_reject, sigma_mJ, can_link, cmd_age_ms, controller_ms
+```
+
+`algo`: legacy=0, PI=1, adaptive=2. `feedback`: link/source unavailable=0,
+fresh=1, startup default=2, healthy-link packet holdover=3, energy sentinel=4,
+explicit disable=5. `can_bus` remains RX activity; `can_link` separately reports
+recent RX or successful ACKed TX without bus-off. `cmd_age_ms=4294967295` means
+no CAN command since boot. `controller_ms` is board time, modulo uint32.
+
+`held_budget_mW` is the untrimmed received/default budget. Holdover setpoint is
+that budget minus 5000 mW; startup uses 50000 mW. PI trim/integral are mW,
+gains are ratio times 1e6, offsets are A times 1e6, A/B coefficients are DAC
+counts and counts/A times 1000, and uncertainty is mJ. Coefficient fields report
+the map coherently published to the fast ISR. Integers are truncated when scaled.
+
+`learn_flags` bits: 0 observation collection armed, 1 dirty/unsaved evidence,
+2 checkpoint restored at boot, 3 save queued, 4 map/seed request pending,
+5 save failed, 6 continuous PI active, 7 burst policy active. Map version counts
+RAM publications; checkpoint generation counts successful saves and survives
+reboots. They are different counters.
+
+The Board calibration tab displays reported data, including persistence state.
+T1 sources remain supported and show calibration as not reported. Raw sessions
+preserve the full record; measurement CSV adds `reported_<field>` T2 columns
+in these wire units. Graphs/HUD show the derated holdover/default budget and
+leave stale energy blank. Learning is executed on STM32 or in the shared C
+controller simulator, never by this display tab.
+
+Wireless W1 envelopes can contain either T1 or T2; the envelope and capture-time
+semantics are unchanged. Update an ESP bridge whose input filter only accepts
+T1 to forward T2. The companion ESP source now accepts both.
 
 ## Timestamped wireless TCP (`W1`)
 
@@ -129,3 +167,24 @@ The dashboard does not locally restrict firmware commands. Commands including
 
 The original firmware contract is maintained in the
 [SCV2 firmware repository](https://github.com/weiliangng/scv2).
+
+## Full telemetry capture and export
+
+Connecting starts an ingress session before the receiver starts. Capture is
+upstream of display coalescing and remains active when plots are paused. No
+T1/T2 wire fields have changed for this logging update. `telemetry.csv` exports
+all 93 supported T2 fields in wire units (and sample/receipt time and epoch),
+leaving the extension blank for T1. The derived `measurements.csv` remains
+available. Raw ingress includes W1 envelopes and non-telemetry CLI output.
+
+Export copies a flushed record boundary and decodes it as a stream while the
+original recording continues. Snapshot metadata includes recorder drops/errors;
+export metadata adds sequence gaps and decode errors. Live plot history limits
+do not truncate an active session export. If explicit recording was stopped,
+export uses that saved recording; only the unrecorded fallback is bounded.
+
+Raw ADC/DAC fields are snapshots at the telemetry rate, not the complete ISR
+observation stream. T2 does not expose all cumulative regressors, acceptance
+weights or timing assumptions needed to reproduce each MCU learning update.
+`session.json` labels simulator/source provenance separately from the board's
+firmware identity, which T1/T2 currently do not report.

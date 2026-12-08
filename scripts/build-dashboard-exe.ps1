@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [string]$Python = ".\\.venv\\Scripts\\python.exe"
+    [string]$Python = ".\\.venv\\Scripts\\python.exe",
+    [switch]$Incremental
 )
 
 $ErrorActionPreference = "Stop"
@@ -21,27 +22,60 @@ if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) {
     throw "Python environment not found: $pythonPath. Create .venv and install requirements-build.txt."
 }
 
-& $pythonPath -c "import numpy, pyqtgraph, PySide6, serial, PyInstaller"
+& $pythonPath -c "import numpy, pyqtgraph, PySide6, serial, PyInstaller, scv2_sim"
 if ($LASTEXITCODE -ne 0) {
     throw "Dashboard build dependencies are missing. Install requirements-build.txt."
 }
 
-Remove-Item -LiteralPath $workPath -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath $distPath -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath $specPath -Recurse -Force -ErrorAction SilentlyContinue
+# Embed provenance/data from the installed shared dependency, without copying sources.
+& $pythonPath -c "import json,pathlib,scv2_sim; from scv2_sim.settings import provenance; from scv2_sim.model import FW; p=pathlib.Path(scv2_sim.__file__).parent; (p/'build_manifest.json').write_text(json.dumps(provenance(),indent=2)); (p/'firmware_constants.json').write_text(json.dumps(FW,indent=2))"
+if ($LASTEXITCODE -ne 0) { throw "Shared simulator data preparation failed." }
+
+foreach ($target in @($workPath, $distPath, $specPath)) {
+    $resolved = [System.IO.Path]::GetFullPath($target)
+    $buildRoot = [System.IO.Path]::GetFullPath((Join-Path $repoRoot ".build")) + [System.IO.Path]::DirectorySeparatorChar
+    if (-not $resolved.StartsWith($buildRoot, [System.StringComparison]::OrdinalIgnoreCase)) { throw "Build cleanup escaped workspace: $resolved" }
+}
+
+if (-not $Incremental) {
+    Remove-Item -LiteralPath $workPath -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $distPath -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $specPath -Recurse -Force -ErrorAction SilentlyContinue
+}
+[string[]]$cleanArgs = @()
+if (-not $Incremental) { $cleanArgs = @('--clean') }
 
 & $pythonPath -m PyInstaller `
     --noconfirm `
-    --clean `
+    @cleanArgs `
     --onefile `
     --windowed `
     --name "SCV2-Dashboard" `
+    --collect-data scv2_sim `
+    --collect-binaries scv2_sim `
     --workpath $workPath `
     --distpath $distPath `
     --specpath $specPath `
     $scriptPath
 if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller failed to build the dashboard."
+}
+
+# Close every dashboard window first so active recordings can flush normally.
+# Only SCV2 dashboard processes are targeted; never stop generic Python apps.
+$dashboardProcesses = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'SCV2-Dashboard*' })
+foreach ($dashboardProcess in $dashboardProcesses) {
+    try { [void]$dashboardProcess.CloseMainWindow() } catch { }
+}
+foreach ($dashboardProcess in $dashboardProcesses) {
+    try {
+        if (-not $dashboardProcess.WaitForExit(5000)) {
+            Stop-Process -Id $dashboardProcess.Id -Force -ErrorAction Stop
+            $dashboardProcess.WaitForExit()
+        }
+    } catch {
+        if (Get-Process -Id $dashboardProcess.Id -ErrorAction SilentlyContinue) { throw }
+    }
 }
 
 Copy-Item -LiteralPath (Join-Path $distPath "SCV2-Dashboard.exe") -Destination $outputPath -Force
