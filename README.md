@@ -15,6 +15,14 @@ executable may show a Windows SmartScreen warning.
 Only one application can own a COM port at a time. Close serial terminals and
 other dashboard instances before connecting.
 
+The **Setup** tab now guides tool preparation, verified firmware downloads,
+bus-off programming, connection/port checks, and calibration evidence. It reuses
+the existing transport and USB calibration owner. Firmware images are committed
+directly in the two firmware repositories; [firmware/bundle.json](firmware/bundle.json)
+pins the tested pair by commit and SHA-256. No firmware release tag or CI build
+is required for these downloads. The latest public dashboard Release may still
+predate Setup; run/build this source or use the updated local canonical EXE.
+
 ## Run from source
 
 Install `uv`, then run from the repository root:
@@ -96,6 +104,36 @@ frozen-calibration comparison. Results show control, gains/offsets with injected
 references, learning diagnostics and retention drift. Export creates a report
 from the displayed plots and exact data. Real robot recording/playback has its
 own passive workspace. See [the Test Lab workflow](docs/TEST_LAB.md).
+
+## Board calibration
+
+Connect the board's **USB COM port** with USB telemetry enabled, then open
+**Board calibration → Calibration...**:
+
+- **Reset learned calibration and history** returns both gains to 1 and both
+  offsets to 0, clears the learner's accumulated evidence/counters, and saves
+  the reset into both alternating board checkpoints so fallback cannot restore
+  the previous learned history.
+- **Save calibration map to file...** reads the current four parameters over
+  USB and saves a local JSON file without writing board flash.
+- **Load calibration map from file...** restores those parameters with fresh
+  learning history and saves them to the board.
+- **Save checkpoint to board** preserves the running map and its full evidence
+  using the existing firmware checkpoint command.
+
+Reset/load require **DC bus off (UVLO active) and SWEN off**. They automatically
+back up the previous map in `calibrations/` beside the app before changing it.
+Map files contain the four learned parameters and base DAC calibration identity;
+they do not contain the information matrix or restore old observation history.
+Loading requires the same USB board serial and matching base DAC seed.
+Base ADC/DAC calibration is not reset by these actions.
+
+The dashboard verifies a newer, clean board checkpoint before reporting
+reset/load/save complete. Saving waits for measured load magnitude below 10 W
+for 3 s and SWEN off. A queued request or RAM-only update is not reported as
+durable completion. These actions are disabled over Wi-Fi/UDP, without fresh
+T2 telemetry, and while another calibration operation is active. Existing
+firmware commands are reused; no firmware update is needed.
 
 ## Connections
 

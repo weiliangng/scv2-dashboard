@@ -100,7 +100,7 @@ class LiveEfficiencyTests(unittest.TestCase):
                     s=sample();s['controller_ms']=k*10;page.set_sample(s)
                 page.render_plots();draw.assert_not_called()
                 self.assertEqual(len(page.history),100)
-                w.live_plots.setChecked(True);w.tabs.setCurrentWidget(page);w.show();self.app.processEvents()
+                w.live_plots.setChecked(True);w.tabs.setCurrentWidget(w.setup);w.setup.stages.setCurrentRow(4);w.show();self.app.processEvents()
                 page.dirty=True;draw.reset_mock();page.render_plots();self.assertEqual(draw.call_count,1)
                 page.render_plots();self.assertEqual(draw.call_count,1)
         finally:w.close();self.app.processEvents()

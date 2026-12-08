@@ -27,6 +27,9 @@ from hud import HudPage
 from wireless import WirelessRecord, WirelessTimeline
 from lab_page import TestLab
 from adaptive_page import AdaptivePage
+from board_calibration import BoardCalibrationController
+from readonly_diagnostics import parse_d1
+from setup_page import SetupPage
 from scv2_sim.settings import telemetry_extension_fields
 
 
@@ -600,6 +603,7 @@ class Dashboard(QtWidgets.QMainWindow):
         self.last_sender: tuple[str, int] | None = None
         self.connection_error: str | None = None
         self.serial_connected = False
+        self.cli_busy = False
         self.demo_sequence = 0
         self.last_sample: dict[str, int] | None = None
         self.last_seq: int | None = None
@@ -733,8 +737,11 @@ class Dashboard(QtWidgets.QMainWindow):
         self.tabs.addTab(self._command_page(), "USB CLI")
         self.lab = TestLab(self)
         self.tabs.addTab(self.lab, "Test Lab")
-        self.adaptive=AdaptivePage(self.save_learned_checkpoint,lambda:self.live_plots.isChecked())
-        self.tabs.addTab(self.adaptive,"Board calibration")
+        self.board_calibration=BoardCalibrationController(self)
+        self.adaptive=AdaptivePage(self.save_learned_checkpoint,lambda:self.live_plots.isChecked(),self.board_calibration.start)
+        self.setup=SetupPage(self,self.adaptive)
+        self.tabs.insertTab(0,self.setup,"Setup")
+        self.tabs.setCurrentWidget(self.setup)
         self.tabs.currentChanged.connect(self._tab_changed)
         root_layout.addWidget(self.tabs)
         self.update_transport_controls()
@@ -765,7 +772,7 @@ class Dashboard(QtWidgets.QMainWindow):
             widget.setVisible(tcp)
             widget.setEnabled(not connected)
         self.transport_combo.setEnabled(not connected)
-        command_available = self.serial_connected and self.auto_telemetry.isChecked()
+        command_available = self.usb_calibration_available() and not self.cli_busy and not self.board_calibration.busy
         if hasattr(self,"adaptive"):self.adaptive.set_command_enabled(command_available)
         self.command_input.setEnabled(command_available)
         self.command_button.setEnabled(command_available)
@@ -868,14 +875,15 @@ class Dashboard(QtWidgets.QMainWindow):
         return page
 
     def _tab_changed(self, _index: int) -> None:
-        self.plot_controls.setVisible(self.tabs.currentWidget() in (self.graphs_page,self.lab,self.adaptive))
+        self.plot_controls.setVisible(self.tabs.currentWidget() in (self.graphs_page,self.lab) or
+            (self.tabs.currentWidget() is self.setup and self.setup.stages.currentRow()==4))
         self.refresh_visible_plots()
 
     def refresh_visible_plots(self) -> None:
         current=self.tabs.currentWidget()
         if current is self.graphs_page:self.refresh_graphs(force=True)
         elif current is self.lab:self.lab.tick(force=True)
-        elif current is self.adaptive:self.adaptive.render_plots(force=True)
+        elif current is self.setup and self.setup.stages.currentRow()==4:self.adaptive.render_plots(force=True)
 
     def clear_graph_history(self) -> None:
         self.graph_history.clear()
@@ -958,17 +966,22 @@ class Dashboard(QtWidgets.QMainWindow):
         if "\r" in command or "\n" in command:
             QtWidgets.QMessageBox.warning(self, "One command at a time", "Enter one SCV2 CLI command without a line break.")
             return
-        if not isinstance(self.reader, SerialReader) or not self.serial_connected or not self.auto_telemetry.isChecked():
+        if not self.usb_calibration_available() or self.cli_busy or self.board_calibration.busy:
             return
+        self.cli_busy = True
         self.command_input.clear()
         self.command_input.setEnabled(False)
         self.command_button.setEnabled(False)
         self.command_hint.setText(f"Running: {command}")
         self.reader.submit_command(command)
+        self.update_transport_controls()
+
+    def usb_calibration_available(self):
+        setup_busy=hasattr(self,'setup') and self.setup.job is not None
+        return not setup_busy and isinstance(self.reader,SerialReader) and self.serial_connected and self.auto_telemetry.isChecked()
 
     def save_learned_checkpoint(self):
-        if not isinstance(self.reader,SerialReader) or not self.serial_connected or not self.auto_telemetry.isChecked():return
-        self.command_input.setText('learn save');self.send_command()
+        self.board_calibration.start('checkpoint')
 
     def refresh_ports(self) -> None:
         selected = self.port_combo.currentText()
@@ -982,11 +995,14 @@ class Dashboard(QtWidgets.QMainWindow):
                 self.port_combo.setCurrentIndex(index)
             elif selected and self.port_combo.itemText(index) == selected:
                 self.port_combo.setCurrentIndex(index)
+        if hasattr(self,'setup'):self.setup.refresh_esp_ports()
 
     def selected_port(self) -> str:
         return self.port_combo.currentText().split(" — ", 1)[0].strip()
 
     def toggle_connection(self) -> None:
+        if hasattr(self,'setup') and self.setup.job is not None:
+            return
         if self.reader is None and (self.lab.worker is not None or self.lab.playing):
             QtWidgets.QMessageBox.warning(self, "Test Lab active", "Stop simulation/playback before connecting a live source.")
             return
@@ -1012,6 +1028,8 @@ class Dashboard(QtWidgets.QMainWindow):
         self.clear_graph_history()
         self.hud_page.reset()
         self.hud_page.wireless = self.using_tcp()
+        self.adaptive.clear_diagnostics()
+        self.setup.clear_session()
         if self.using_tcp():
             host = self.tcp_host.text().strip()
             if not host:
@@ -1093,6 +1111,7 @@ class Dashboard(QtWidgets.QMainWindow):
                 self.connection.setText(f"Ignored malformed telemetry: {data}")
             elif event == "command_result":
                 command, response, error = data, extra[0], extra[1]
+                self.cli_busy = False
                 if error is None:
                     clean_response = response.replace("scv2> ", "").strip()
                     self.command_result.appendPlainText(f"> {command}\n{clean_response or '(no response)'}\n")
@@ -1100,8 +1119,11 @@ class Dashboard(QtWidgets.QMainWindow):
                 else:
                     self.command_result.appendPlainText(f"> {command}\nERROR: {error}\n")
                     self.command_hint.setText("Command failed; attempted to restore USB telemetry.")
+                self.board_calibration.handle_result(command,response,error)
                 self.update_transport_controls()
             elif event == "disconnected":
+                self.board_calibration.disconnected()
+                self.cli_busy = False
                 self.lab.recorder.record(self.transport_combo.currentData(),event="disconnect")
                 self.lab.recorder.stop()
                 self.reader = None
@@ -1150,7 +1172,19 @@ class Dashboard(QtWidgets.QMainWindow):
                 # UART data is raw bytes; replacement keeps malformed UTF-8 display-safe.
                 line = raw_record.decode("utf-8", errors="replace")
                 envelope = WirelessRecord.parse(line) if wireless else None
-                sample = parse_t1(envelope.telemetry if envelope else line)
+                payload = envelope.telemetry if envelope else line
+                diagnostics = parse_d1(payload)
+                if diagnostics is not None:
+                    if envelope is not None:
+                        _, rebooted = self.wireless_timeline.append(envelope, sample=False)
+                        if rebooted:
+                            self.clear_graph_history()
+                            self.hud_page.reset()
+                            self.last_seq = None
+                    self.adaptive.set_diagnostics(diagnostics, received_at)
+                    self.setup.set_diagnostics(diagnostics, received_at)
+                    continue
+                sample = parse_t1(payload)
                 if sample is not None:
                     sample_time = received_at
                     if envelope is not None:
@@ -1170,6 +1204,7 @@ class Dashboard(QtWidgets.QMainWindow):
                     if envelope is None:
                         self.data_sample_times.append(received_at)
                     self.adaptive.observe_sample(sample)
+                    self.setup.observe_sample(sample,received_at)
                     self.lab.live_sample(sample, sample_time, (id(self.reader), envelope.boot_id if envelope else None))
                     self.record_graph_sample(sample, sample_time)
                     self.hud_page.accumulate_sample(sample, received_at)
@@ -1238,6 +1273,7 @@ class Dashboard(QtWidgets.QMainWindow):
             self.lab.live_sample(sample, time.monotonic(), "demo" if self.args.demo else "direct")
             self.record_graph_sample(sample)
         self.last_sample = sample
+        if self.setup.sample is not sample:self.setup.observe_sample(sample,time.monotonic())
         self.adaptive.set_sample(sample)
         self.hud_page.set_sample(sample, already_accumulated=hud_already_accumulated)
         for name, card in self.numeric_cards.items():
@@ -1269,6 +1305,9 @@ class Dashboard(QtWidgets.QMainWindow):
             self.connection.setText(f"{label} — gaps: {self.frame_gaps}  |  Telemetry sequence: {sample['seq']}")
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:  # noqa: N802
+        if not self.setup.can_close():
+            event.ignore()
+            return
         if self.reader is not None:
             self.reader.stop()
             self.reader.join(timeout=1.0)
@@ -1402,6 +1441,14 @@ def self_test() -> None:
         assert parse_t1(envelope.telemetry) == values
         assert math.isclose(stamp, i / 100) and not rebooted
     assert wireless.sample_hz == 100
+    diagnostic_line = ('D1,1000,12345678,003A000E35354B1332303432,40000000,617,4,600,400,'
+                       '2000000,153000,-3000000,2199000,600000,2,0,750,-125,1250000,600,50000,500000')
+    diagnostic = parse_d1(diagnostic_line)
+    assert diagnostic['spread_p_uA'] == 153000 and diagnostic['gain_eligible'] == 2
+    envelope = WirelessRecord.parse(f'W1,17,5000100000,5000200000,0,{diagnostic_line}')
+    assert parse_d1(envelope.telemetry) == diagnostic
+    wireless.append(envelope, sample=False)
+    assert wireless.sample_hz == 100
     command_events: queue.Queue = queue.Queue()
     command_reader = SerialReader("COM1", 115200, True, command_events)
     fake_serial = FakeSerial([b"ok\r\nscv2> ", b"status output\r\nscv2> "])
@@ -1410,7 +1457,7 @@ def self_test() -> None:
     command_reader._run_command("status")
     assert fake_serial.writes == [b"telemetry off\r\n", b"status\r\n", b"telemetry on\r\n"]
     assert command_events.get_nowait() == ("command_result", "status", "status output\r\nscv2> ", None)
-    print("T1/T2/W1 parsers, ESP timeline, HUD model/geometry, graph history, stream buffering, and USB CLI self-test passed.")
+    print("T1/T2/D1/W1 parsers, ESP timeline, HUD model/geometry, graph history, stream buffering, and USB CLI self-test passed.")
 
 
 def main() -> int:

@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "bundle_id": "bringup-2026-12-09",
+  "status": "bus-off bench tested; robot load qualification pending",
+  "telemetry": {
+    "T1": 69,
+    "T2": 93,
+    "D1": 21,
+    "envelope": "W1"
+  },
+  "devices": {
+    "stm32": {
+      "repository": "https://github.com/weiliangng/scv2",
+      "artifact_commit": "27ac4541ee9fbc104e115e13f72e164b28900b2f",
+      "firmware": {
+        "build_id": "f6bbf92d1d1bc24ff60263a01807db0766d61d29",
+        "d1_build_tag": "2DF9BBF6",
+        "image": "SCV2_Firmware.bin",
+        "address": 134217728,
+        "commit": "0b3b4b415db48fe5e43d2e58b810af198e401313",
+        "dirty": false,
+        "source_sha256": "57e38ff32e78d1fac2e76bcc3d079c3ef5593930810bdb05cc8742baae48d9a7"
+      },
+      "profile": {
+        "schema": 1,
+        "target": "STM32G431xB",
+        "flash_bytes": 131072,
+        "page_bytes": 2048,
+        "application": {
+          "address": 134217728,
+          "maximum_bytes": 118784
+        },
+        "preserve": [
+          {
+            "name": "crash_journal",
+            "first_page": 58,
+            "pages": 2
+          },
+          {
+            "name": "calibration_eeprom",
+            "first_page": 60,
+            "pages": 4
+          }
+        ],
+        "option_bytes": {
+          "nSWBOOT0": 0,
+          "nBOOT0": 1,
+          "nBOOT1": 1
+        },
+        "option_policy": "Apply only listed differences; leave all other option bytes unchanged",
+        "mass_erase": false,
+        "requires_dc_bus_off": true,
+        "post_program_check": "Expected D1 build tag and UID, fresh T2, UVLO and SWEN off"
+      },
+      "artifacts": {
+        "SCV2_Firmware.bin": {
+          "bytes": 103860,
+          "sha256": "5f6151730a6424e8929de0c51535929a6c1619e5623490888d02502114615f5b",
+          "url": "https://raw.githubusercontent.com/weiliangng/scv2/27ac4541ee9fbc104e115e13f72e164b28900b2f/releases/bringup-2026-12-09/SCV2_Firmware.bin"
+        }
+      }
+    },
+    "esp32": {
+      "repository": "https://github.com/weiliangng/ESP-Serial-Bridge",
+      "artifact_commit": "bf702c2340193eb67088116c14a9b69fdf011807",
+      "firmware": {
+        "source_id": "d365e15571deb721",
+        "image": "ESP_Bridge_Full.bin",
+        "address": 0,
+        "commit": "2e65af34cc3e1251c8613abd507e87ff0c76bd22",
+        "dirty": false,
+        "source_sha256": "fa51efa9931fa141fc8a4960bfc70d4226caea8991fcd3c0a7a41b288ac5322a"
+      },
+      "profile": {
+        "schema": 1,
+        "target": "esp32",
+        "board": "esp32dev",
+        "flash_bytes": 4194304,
+        "flash_mode": "dio",
+        "flash_frequency": "40m",
+        "complete_image_address": 0,
+        "application_address": 65536,
+        "complete_image_overwrites_nvs": true,
+        "efuse_writes": false,
+        "uart_baud": 921600,
+        "tcp_port": 8881,
+        "http_status_path": "/status",
+        "network_to_uart": false,
+        "ap_ssid": "SCV2-Bridge-<last-three-AP-MAC-bytes>",
+        "default_ap_password": "33013401"
+      },
+      "artifacts": {
+        "ESP_Bridge_Full.bin": {
+          "bytes": 4194304,
+          "sha256": "ed2c6e25c6015cd6f49f8cfe2c1e33477f6a84bb89a23ca5e617bfd954e86582",
+          "url": "https://raw.githubusercontent.com/weiliangng/ESP-Serial-Bridge/bf702c2340193eb67088116c14a9b69fdf011807/releases/bringup-2026-12-09/ESP_Bridge_Full.bin"
+        },
+        "ESP_Bridge_Application.bin": {
+          "bytes": 758464,
+          "sha256": "d2356017233c6494ecd17fc828fb1981997786baa072c17499c7b50f645d62e5",
+          "url": "https://raw.githubusercontent.com/weiliangng/ESP-Serial-Bridge/bf702c2340193eb67088116c14a9b69fdf011807/releases/bringup-2026-12-09/ESP_Bridge_Application.bin"
+        }
+      }
+    }
+  }
+}

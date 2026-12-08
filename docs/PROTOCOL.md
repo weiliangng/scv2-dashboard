@@ -1,5 +1,17 @@
 # SCV2 dashboard protocol
 
+## Read-only evidence record D1
+
+The firmware-owned [D1 schema](../../scv2/docs/READONLY_TELEMETRY.md) supplements
+T2 with 21 values at approximately 1 Hz: build/UID/reset identity, evidence counts,
+weighted means/spreads, gain eligibility, last-attempt uncertainty/residual/weight
+and configured learning thresholds. The parser is `src/readonly_diagnostics.py`.
+T1 and T2 field contracts are unchanged. D1 is accepted raw or inside W1, shown
+on Board calibration, and retained in `ingress.jsonl`; the T1/T2 CSV exports do
+not add D1 columns. D1 never counts toward sample Hz or refreshes HUD measurement
+freshness. Eligibility is not a settled/accurate flag. Old firmware without D1
+continues to show its T2 map, with evidence marked unavailable.
+
 The SCV2 firmware remains authoritative for the bytes it emits. This document
 records the contract implemented by this dashboard so compatibility changes can
 be coordinated between repositories.

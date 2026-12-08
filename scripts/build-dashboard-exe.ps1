@@ -53,6 +53,8 @@ if (-not $Incremental) { $cleanArgs = @('--clean') }
     --name "SCV2-Dashboard" `
     --collect-data scv2_sim `
     --collect-binaries scv2_sim `
+    --add-data "$repoRoot\firmware;firmware" `
+    --add-data "$repoRoot\assets;assets" `
     --workpath $workPath `
     --distpath $distPath `
     --specpath $specPath `
@@ -84,4 +86,6 @@ if ($selfTest.ExitCode -ne 0) {
     throw "The packaged dashboard failed its self-test."
 }
 
+$digest = (Get-FileHash -LiteralPath $outputPath -Algorithm SHA256).Hash.ToLowerInvariant()
+Set-Content -LiteralPath ($outputPath + '.sha256') -Value ($digest + '  SCV2-Dashboard.exe') -Encoding ASCII
 Write-Host "Portable dashboard created: $outputPath"

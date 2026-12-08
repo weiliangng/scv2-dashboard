@@ -1,5 +1,62 @@
 # Dashboard setup, operation, and troubleshooting
 
+The **Setup** tab implements the guided cross-repository bring-up workflow.
+The [design and delivery status](BRING_UP_SETUP_PLAN.md) records its remaining
+hardware qualification and diagnostic limitations.
+
+## Guided bring-up
+
+1. **Prepare:** download/verify the paired firmware. The bundled manifest pins
+   exact tested bytes by immutable GitHub commit URLs and SHA-256. Check installed
+   CubeProgrammer and esptool; browse to tools if discovery misses them. ST's
+   installer handles its own license/driver steps. The optional esptool action
+   downloads the pinned official standalone 4.11.0 Windows archive, verifies it,
+   and retains its complete archive contents. No separate Python is required.
+2. **Program:** disconnect using the shared toolbar; confirm DC bus off near the
+   action. Inspect/back up the selected target, review its identity and option
+   differences, then confirm bus off again and Program. STM32 persistent pages
+   are backed up before writing; only application pages and the three reviewed
+   boot bits are touched. ESP full-image programming needs an explicit NVS
+   replacement acknowledgement. No mass erase, read-unprotect or eFuse operation.
+3. **Connect:** use the existing toolbar (USB serial, or Wi-Fi TCP
+   `192.168.4.1:8881`). Optional Wi-Fi switching asks first, remembers the current
+   user profile and provides **Restore previous Wi-Fi**. Download firmware before
+   leaving Internet Wi-Fi. Manual connection works when Windows denies location
+   access or uses localized netsh output. **Check bridge status** is a snapshot;
+   repeat it when it ages. Pairing explicitly records bridge ID → STM32 UID.
+4. **Check board:** choose the matching RM8708A revision for physical markers.
+   The image is the **labelled underside, viewed from back**. Hover/click or
+   keyboard Tab/Enter for details. Fresh UART power+energy still has priority
+   over CAN; Setup displays the firmware's decision. CAN link evidence without
+   power/energy packets is amber. Missing telemetry makes measured ports grey.
+5. **Calibrate:** the existing calibration page lives here, without a duplicate
+   tab/connection. Four parameters and firmware evidence are visible over USB
+   and read-only Wi-Fi. Reset, local map import/export and board checkpoint
+   commands remain USB-only. The host stability heuristic requires 20 sampled
+   qualifying updates per direction, gain eligibility, small gain/offset ranges
+   and a residual/uncertainty check. It is **not an accuracy certificate**.
+   Review a separate load run and export the report with complete raw ingress.
+
+Tool preferences, downloads, programmer backups and pairing records live under
+`%LOCALAPPDATA%\SCV2`; raw live sessions retain the existing `sessions` location
+beside the dashboard. Programmer transcripts and failures are retained even
+when a transaction fails. Wi-Fi restoration data survives an app crash; the
+next launch offers restoration. On close you can return to Connect to restore,
+or explicitly keep the current network and retain the recovery record.
+
+Only one live transport is open, so USB/Wi-Fi do not double-count observations.
+Firmware cumulative counts are not individual regression records. D1/T2 are
+logged in full, but the firmware does not yet emit accepted-window regressors;
+the report explicitly records that limitation. It does not reconstruct missing
+observations. Idle time and flat parameters without gain eligibility never
+produce a completion claim. Graphs remain paused by default and draw at 2 Hz.
+
+The packaged Setup controls were exercised with fake programmers and the real
+verified image; public downloads, official helper provisioning and tool version
+checks were also exercised. A destructive factory-board walkthrough through
+the new UI and powered robot/radio qualification remain to be performed. The
+installed firmware itself passed the earlier bus-off boot/USB/Wi-Fi checks.
+
 This guide covers the desktop application owned by this repository. The
 [SCV2 firmware repository](https://github.com/weiliangng/scv2) remains
 authoritative for the `T1` field semantics, USB CLI commands, telemetry timing,
@@ -98,6 +155,14 @@ before disconnecting.
 
 The dashboard must not be used to infer the MCU pin, signal voltage, or ground
 connection. Those are hardware/firmware-owned facts.
+
+### Learned calibration over USB
+
+Learned-map reset and local save/load are available in **Board calibration →
+Calibration...** over the board's USB COM connection only. Reset/load require
+the DC bus off, clear prior learning history, and verify a durable board save.
+See [the calibration workflow](../README.md#board-calibration) for local-file,
+backup and checkpoint behavior.
 
 ### ESP Serial Bridge TCP (100 ms batches)
 
