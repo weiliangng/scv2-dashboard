@@ -144,6 +144,7 @@ class BoardInstruments(QtWidgets.QWidget):
         self.detail='Waiting for telemetry';self.hitboxes=[];self.focus_index=0;self.fresh=False
         self._energy_hist=deque(maxlen=32);self._de_dt=0.0;self._anim_now=None
         self._dot_phase={'cap':0.0,'load':0.0,'bat':0.0}
+        self._shaft_angle=0.0
         self.branch_power={'cap':0.0,'load':0.0,'bat':0.0,'bat_mode':'stale'}
         self.set_frame(None,None,False,{},0)
 
@@ -255,6 +256,9 @@ class BoardInstruments(QtWidgets.QWidget):
             if abs(pw)>=1.0:
                 speed=math.copysign(min(320.0,28.0+1.15*abs(pw)),pw)
                 self._dot_phase[k]=(self._dot_phase[k]+speed*dt)%44.0
+        if abs(p_load)>=1.0:
+            omega=math.copysign(min(18.0,1.5+0.065*abs(p_load)),p_load)
+            self._shaft_angle=(self._shaft_angle+omega*dt)%(2.0*math.pi)
 
     def regions(self):
         w=self.width();h=self.height();pad=12;footer=38
@@ -334,6 +338,7 @@ class BoardInstruments(QtWidgets.QWidget):
             self._scaled=self.pixmap.scaled(round(board.width()*key[2]),round(board.height()*key[2]),QtCore.Qt.AspectRatioMode.KeepAspectRatio,QtCore.Qt.TransformationMode.SmoothTransformation)
             self._scaled.setDevicePixelRatio(key[2]);self._scale_key=key
         p.drawPixmap(board.topLeft(),self._scaled)
+        self.paint_motor_shaft(p,board)
         self.paint_power_flow(p,board)
         for (key,d),r in zip(self.dials.items(),dial_rects):self.paint_dial(p,key,d,r,bool(groups))
         for key in ('esp','usb'):self.paint_light(p,key,boxes[key])
@@ -342,6 +347,30 @@ class BoardInstruments(QtWidgets.QWidget):
         if self.hasFocus() and self.hitboxes:
             r,_,_=self.hitboxes[self.focus_index%len(self.hitboxes)]
             p.setBrush(QtCore.Qt.BrushStyle.NoBrush);p.setPen(QtGui.QPen(QtGui.QColor('#e2e8f0'),1,QtCore.Qt.PenStyle.DashLine));p.drawRoundedRect(r,4,4)
+
+    def paint_motor_shaft(self,p,board):
+        cx=board.x()+(2873.0/3120.0)*board.width()
+        rx=(24.0/3120.0)*board.width()
+        y0=board.y()+(68.0/1400.0)*board.height()
+        y1=board.y()+(193.0/1400.0)*board.height()
+        h=y1-y0
+        if rx<2.0 or h<6.0:return
+        # Rotating keyway/flat on the front face of the silver shaft cylinder
+        c0=math.cos(self._shaft_angle)
+        if c0>-0.1:
+            x0=cx+rx*0.72*math.sin(self._shaft_angle)
+            kw=max(2.0,rx*0.36*max(0.15,c0))
+            p.setPen(QtCore.Qt.PenStyle.NoPen)
+            p.setBrush(QtGui.QColor(45,55,72,round(165*max(0.0,min(1.0,c0+0.1)))))
+            p.drawRoundedRect(QtCore.QRectF(x0-kw/2,y0+h*0.08,kw,h*0.72),1.5,1.5)
+        # Opposite specular highlight band
+        c1=math.cos(self._shaft_angle+math.pi)
+        if c1>0.0:
+            x1=cx+rx*0.72*math.sin(self._shaft_angle+math.pi)
+            sw=max(1.5,rx*0.24*c1)
+            p.setPen(QtCore.Qt.PenStyle.NoPen)
+            p.setBrush(QtGui.QColor(248,250,252,round(150*c1)))
+            p.drawRoundedRect(QtCore.QRectF(x1-sw/2,y0+h*0.05,sw,h*0.86),1.0,1.0)
 
     def paint_power_flow(self,p,board):
         # Subtle PCB trace rails showing converter and VBUS paths on the board.
