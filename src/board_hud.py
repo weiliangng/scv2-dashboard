@@ -45,38 +45,41 @@ def _resample_path(raw_pts,step=4.0):
     return out,total
 
 
+pcb_trace_points={
+    'cap':  ((1034.3/3120,492.2/1400),(998.1/3120,466.1/1400),(209.6/3120,466.1/1400),(209.6/3120,140.9/1400),(1133.6/3120,140.9/1400),(1236.1/3120,144.4/1400)),
+    'load': ((1034.3/3120,492.2/1400),(1034.3/3120,318.4/1400),(1236.1/3120,318.4/1400)),
+    'bat':  ((1236.1/3120,492.2/1400),(1034.3/3120,492.2/1400)),
+}
+
+
 def _build_power_paths():
-    # VBUS node near CN2/U1 on the PCB, matching generate_wiring_diagram.py endpoints.
-    j_bus=(1145.0,492.0)
+    pcb={k:[(nx*3120.0,ny*1400.0) for nx,ny in pts] for k,pts in pcb_trace_points.items()}
     # 1. Cap/Converter branch: J_bus -> L1/bridge loop -> CN1 -> Supercap Bank (+ = charging cap)
-    cap_wire=_cubic_bezier((1292.0,144.4),(1476.0,144.4),(1492.0,311.4),(1676.0,311.4))
-    cap_raw=[j_bus,(1110.0,382.0),(125.0,382.0),(125.0,118.0),(1120.0,118.0),(1236.1,144.4),(1292.0,144.4)]+cap_wire[1:]+[(1735.8,311.4)]
+    cn1_mid=(1333.2,144.4);bnk_mid=(1645.3,311.4);h_cap=(bnk_mid[0]-cn1_mid[0])*0.48
+    cap_wire=_cubic_bezier(cn1_mid,(cn1_mid[0]+h_cap,cn1_mid[1]),(bnk_mid[0]-h_cap,bnk_mid[1]),bnk_mid)
+    cap_raw=pcb['cap']+[cn1_mid]+cap_wire[1:]+[(1735.8,311.4)]
     # 2. Load branch: J_bus -> R1 -> U1 -> M3508 Motor (+ = motor consuming power)
+    u1_mid=(1393.2,318.4)
     load_wire=_multi_bezier([
-        ((1292.0,318.4),(1,0),(1,0),120),
+        (u1_mid,(1,0),(1,0),120),
         ((1750.0,675.0),(1,0),(1,0),120),
         ((2520.0,675.0),(1,0),(1,0),45),
         ((2621.0,591.2),(0,-1),(0,-1),40),
         ((2744.7,507.3),(1,0),(1,0),45),
     ])
-    load_raw=[j_bus,(1125.0,345.0),(1236.1,318.4),(1292.0,318.4)]+load_wire[1:]
+    load_raw=pcb['load']+[u1_mid]+load_wire[1:]
     # 3. Battery branch: M600 Battery -> CN2 -> J_bus (+ = battery supplying power)
+    cn2_mid=(1333.0,492.2)
     bat_wire=_multi_bezier([
         ((1761.2,940.3),(-0.94,-0.34),(-0.94,-0.34),100),
         ((1540.0,765.0),(-0.50,-0.865),(-0.50,-0.865),120),
-        ((1292.0,492.2),(-1,0),(-1,0),110),
+        (cn2_mid,(-1,0),(-1,0),110),
     ])
-    bat_raw=bat_wire+[(1236.1,492.2),j_bus]
+    bat_raw=bat_wire+pcb['bat']
     return {'cap':_resample_path(cap_raw),'load':_resample_path(load_raw),'bat':_resample_path(bat_raw)}
 
 
 POWER_PATHS=_build_power_paths()
-pcb_trace_points={
-    'cap':  ((1145/3120,492/1400),(1110/3120,382/1400),(125/3120,382/1400),(125/3120,118/1400),(1120/3120,118/1400),(1236.1/3120,144.4/1400)),
-    'load': ((1145/3120,492/1400),(1125/3120,345/1400),(1236.1/3120,318.4/1400)),
-    'bat':  ((1236.1/3120,492.2/1400),(1145/3120,492/1400)),
-}
-
 
 def instrument_color(value):
     """Keep semantic hues legible against the dark instrument panel."""
