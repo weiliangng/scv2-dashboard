@@ -719,20 +719,19 @@ class Dashboard(QtWidgets.QMainWindow):
         self.plot_controls.hide()
 
         self.tabs = QtWidgets.QTabWidget()
-        self.tabs.addTab(self._live_values_page(), "Values")
         self.hud_page = HudPage(demo=self.args.demo)
-        self.tabs.addTab(self.hud_page, "HUD")
         self.graphs_page = self._graphs_page()
-        self.tabs.addTab(self.graphs_page, "Graphs")
-        self.tabs.addTab(self._status_page(), "Status")
-        self.tabs.addTab(self._command_page(), "USB CLI")
         self.lab = TestLab(self)
-        self.tabs.addTab(self.lab, "Test Lab")
         self.board_calibration=BoardCalibrationController(self)
         self.adaptive=AdaptivePage(self.save_learned_checkpoint,lambda:self.live_plots.isChecked(),self.board_calibration.start)
         self.setup=SetupPage(self,self.adaptive)
-        self.tabs.insertTab(0,self.setup,"Setup")
-        self.tabs.setCurrentWidget(self.setup)
+        self.tabs.addTab(self.hud_page, "HUD")
+        self.tabs.addTab(self.setup, "Setup")
+        self.tabs.addTab(self._readouts_page(), "Readouts")
+        self.tabs.addTab(self.graphs_page, "Graphs")
+        self.tabs.addTab(self._command_page(), "USB CLI")
+        self.tabs.addTab(self.lab, "Test Lab")
+        self.tabs.setCurrentWidget(self.hud_page)
         self.tabs.currentChanged.connect(self._tab_changed)
         root_layout.addWidget(self.tabs)
         self.update_transport_controls()
@@ -796,7 +795,10 @@ class Dashboard(QtWidgets.QMainWindow):
             grid.addWidget(card, index // columns, index % columns)
         return box
 
-    def _live_values_page(self) -> QtWidgets.QWidget:
+    def _readouts_page(self) -> QtWidgets.QWidget:
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         page = QtWidgets.QWidget()
         layout = QtWidgets.QGridLayout(page)
         layout.addWidget(self._value_grid("Calibrated electrical values", ["vb_mV", "vc_mV", "il_mA", "iop_mA", "ion_mA", "io_mA", "ic_mA", "pset_W", "cap_energy_mJ"]), 0, 0)
@@ -805,7 +807,12 @@ class Dashboard(QtWidgets.QMainWindow):
         layout.addWidget(self._value_grid("Command values", ["can_p", "can_e", "uart_p", "uart_e", "man_p"]), 1, 1)
         layout.addWidget(self._value_grid("Capacitor health", ["vcap_max_mV", "cap_bad_windows", "cap_derates", "cap_dE_mJ_min", "cap_dV_mV_min"]), 2, 0)
         layout.addWidget(self._value_grid("Telemetry and diagnostics", ["seq", "adc_hz", "usb_drop", "dma_last", "dma_max", "fault_healthy_ms", "can_tx_enqueue_fail"]), 2, 1)
-        return page
+        layout.addWidget(self._card_grid("Physical I/O", ["btn_in", "dir_out", "swen_out", "mode_out", "rvsoff_out", "nsil_out", "led_out"]), 3, 0)
+        layout.addWidget(self._card_grid("Control and safety", ["mode_req", "decision", "swen_req", "safe", "uvlo", "fault_latched", "fault_bits", "cap_unhealthy"]), 3, 1)
+        layout.addWidget(self._card_grid("CAN", ["can_bus", "can_p_valid", "can_p_fresh", "can_e_valid", "can_e_fresh", "can_e_disabled", "can_swen", "can_swen_valid", "can_swen_fresh"]), 4, 0)
+        layout.addWidget(self._card_grid("UART and manual", ["uart_p_valid", "uart_p_fresh", "uart_e_valid", "uart_e_fresh", "uart_swen_req", "man_p_valid", "man_swen", "man_swen_valid", "btn_swen", "btn_swen_valid"]), 4, 1)
+        scroll.setWidget(page)
+        return scroll
 
     def _graphs_page(self) -> QtWidgets.QWidget:
         page = QtWidgets.QWidget()
@@ -912,15 +919,6 @@ class Dashboard(QtWidgets.QMainWindow):
             f"{elapsed.size:,} samples | sweep {elapsed[-1]:.1f} / {GRAPH_SWEEP_SECONDS:.0f} s | "
             f"{GRAPH_REFRESH_HZ:.0f} Hz redraw cap"
         )
-
-    def _status_page(self) -> QtWidgets.QWidget:
-        page = QtWidgets.QWidget()
-        states = QtWidgets.QGridLayout(page)
-        states.addWidget(self._card_grid("Physical I/O", ["btn_in", "dir_out", "swen_out", "mode_out", "rvsoff_out", "nsil_out", "led_out"]), 0, 0)
-        states.addWidget(self._card_grid("Control and safety", ["mode_req", "decision", "swen_req", "safe", "uvlo", "fault_latched", "fault_bits", "cap_unhealthy"]), 0, 1)
-        states.addWidget(self._card_grid("CAN", ["can_bus", "can_p_valid", "can_p_fresh", "can_e_valid", "can_e_fresh", "can_e_disabled", "can_swen", "can_swen_valid", "can_swen_fresh"]), 1, 0)
-        states.addWidget(self._card_grid("UART and manual", ["uart_p_valid", "uart_p_fresh", "uart_e_valid", "uart_e_fresh", "uart_swen_req", "man_p_valid", "man_swen", "man_swen_valid", "btn_swen", "btn_swen_valid"]), 1, 1)
-        return page
 
     def _command_page(self) -> QtWidgets.QWidget:
         page = QtWidgets.QWidget()

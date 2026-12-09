@@ -187,7 +187,7 @@ class SetupUiTests(unittest.TestCase):
             w=Dashboard(args)
             try:
                 page=w.setup
-                self.assertEqual(w.tabs.tabText(0),'Setup');self.assertEqual(w.tabs.indexOf(w.adaptive),-1)
+                self.assertEqual([w.tabs.tabText(i) for i in range(w.tabs.count())],['HUD','Setup','Readouts','Graphs','USB CLI','Test Lab']);self.assertEqual(w.tabs.indexOf(w.adaptive),-1)
                 self.assertFalse(page.program_button.isEnabled());self.assertFalse(page.bus_off.isChecked())
                 w.consume_sample(sample());page.refresh();self.assertEqual(w.hud_page.monitor.dials['bus'].value,24)
                 w.hud_page.refresh_quality(w.hud_page.received_at+4);self.assertIsNone(w.hud_page.monitor.dials['bus'].value)

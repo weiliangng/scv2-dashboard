@@ -100,7 +100,7 @@ class AdaptivePage(QtWidgets.QWidget):
         self.reported=True;self.sample=dict(s);self.sample_at=time.monotonic();self._update_actions()
         flags=s['learn_flags'];phase=s['feedback']
         names=('Link/source unavailable','Fresh feedback','Startup default','Packets missing: holding budget','Energy intentionally disabled','Command explicitly disabled')
-        self.values['link'].setText('HEALTHY' if s['can_link'] else 'DOWN / UNPROVEN')
+        self.values['link'].setText('HEALTHY' if s['can_link'] else 'DOWN / NO LINK')
         self.values['feedback'].setText(names[phase] if phase<len(names) else str(phase))
         self.values['budget'].setText(f"{s['held_budget_mW']/1000:.1f} W")
         self.values['pi'].setText(f"{s['pi_trim_mW']/1000:.2f} / {s['pi_z_mW']/1000:.2f} W")

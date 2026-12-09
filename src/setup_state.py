@@ -21,7 +21,7 @@ def transport_states(context, fresh, now):
     proven=http_fresh or same_boot
     esp=(GREEN if wireless and proven else AMBER if proven or wireless else GREY,
          'Bridge + fresh STM32 stream' if wireless and proven else 'STM32 stream; bridge identity unchecked' if wireless else
-         'Bridge responds; STM32 stream unproven' if http_fresh else 'Bridge not checked / stale',
+         'Bridge responds; no STM32 stream' if http_fresh else 'Bridge not checked / stale',
          'ESP debug UART is receive-only. A fresh W1 stream proves the bridge is reachable; '
          'HTTP counters are a point-in-time snapshot. No physical Wi-Fi association is inferred from USB.')
     return {'usb':usb,'esp':esp}

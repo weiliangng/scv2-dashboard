@@ -140,7 +140,7 @@ class BoardInstruments(QtWidgets.QWidget):
         self._scaled=QtGui.QPixmap();self._scale_key=None
         self._grid=QtGui.QPixmap();self._grid_key=None
         self.states={};self.dials={};self.lights={};self.source='NO DATA';self.source_color=GREY
-        self.budget='— W';self.can_energy='— J';self.uart_metrics=''
+        self.budget='— W';self.arb_energy='— J';self.arb_power='— W'
         self.detail='Waiting for telemetry';self.hitboxes=[];self.focus_index=0;self.fresh=False
         self._energy_hist=deque(maxlen=32);self._de_dt=0.0;self._anim_now=None
         self._dot_phase={'cap':0.0,'load':0.0,'bat':0.0}
@@ -160,11 +160,23 @@ class BoardInstruments(QtWidgets.QWidget):
         dial('load','LOAD',load,'W',-100,300,f'{(s or {}).get("il_mA",0)/1000:+.2f} A'+('  REGEN' if load<0 else ''))
         for key,name in (('can','CAN'),('uart','UART'),('usb','USB COM'),('esp','WI-FI')):
             color,text,tip=self.states[key]
-            short={'can':('P/E FRESH' if color==GREEN else 'PACKETS MISSING' if color==AMBER else 'UNPROVEN'),
-                   'uart':('SELECTED' if color==GREEN else 'STANDBY' if color==GREY and fresh else 'NO SOURCE'),
-                   'usb':('STREAMING' if color==GREEN else 'ENUMERATED' if color==AMBER and not context.get('serial_open') else 'STALE' if context.get('serial_open') else 'OFFLINE'),
-                   'esp':('STREAMING' if color==GREEN else 'CHECK STREAM' if color==AMBER else 'UNPROVEN')}[key]
-            if not fresh and key in ('can','uart'):short='UNKNOWN'
+            if key=='can':
+                short=('P/E FRESH' if color==GREEN else 'PACKETS MISSING' if color==AMBER else ('NO LINK' if fresh else 'UNKNOWN'))
+            elif key=='uart':
+                short=('SELECTED' if color==GREEN else 'STANDBY' if color==GREY and fresh else ('NO SOURCE' if fresh else 'UNKNOWN'))
+            elif key=='usb':
+                short=('STREAMING' if color==GREEN else 'ENUMERATED' if color==AMBER and not context.get('serial_open') else 'STALE' if context.get('serial_open') else 'OFFLINE')
+            else:
+                using_tcp=context.get('using_tcp',False);tcp_up=context.get('tcp_up',False)
+                bridge=context.get('bridge');at=context.get('bridge_at')
+                http_fresh=bridge is not None and at is not None and now-at<10
+                if color==GREEN:short='STREAMING'
+                elif color==AMBER:
+                    short=('NO TELEMETRY' if using_tcp and tcp_up and not fresh else
+                           'BRIDGE READY' if http_fresh and not (using_tcp and tcp_up) else
+                           'UNVERIFIED')
+                else:
+                    short='RECONNECTING' if using_tcp and not tcp_up else 'DISCONNECTED'
             self.lights[key]=(name,short,color,tip+'\n'+text)
         flags=(s or {}).get('learn_flags',0)
         for key,name,on,color in (
@@ -181,14 +193,22 @@ class BoardInstruments(QtWidgets.QWidget):
         self.budget=f'{budget:g} W' if fresh else '— W'
         self.source_color=AMBER if fresh and phase in (2,3) else GREEN if fresh and decision in (4,5) else GREY
         if fresh and s:
-            if s.get('can_e_disabled'):self.can_energy='E OFF'
-            elif s.get('can_e_valid') and s.get('can_e_fresh'):self.can_energy=f"{s['can_e']} J"
-            else:self.can_energy='— J'
-            if all(s.get(k) for k in ('uart_p_valid','uart_p_fresh','uart_e_valid','uart_e_fresh')):
-                self.uart_metrics=f"{s['uart_p']} W · {s['uart_e']} J"
-            else:self.uart_metrics=''
+            if decision==5 and s.get('uart_p_valid') and s.get('uart_p_fresh'):
+                self.arb_power=f"{s['uart_p']} W"
+            elif decision==3 and s.get('man_p_valid'):
+                self.arb_power=f"{s['man_p']} W"
+            else:
+                self.arb_power=self.budget
+            if decision==5:
+                self.arb_energy=f"{s['uart_e']} J" if s.get('uart_e_valid') and s.get('uart_e_fresh') else '— J'
+            elif decision==4:
+                if s.get('can_e_disabled'):self.arb_energy='E OFF'
+                elif s.get('can_e_valid') and s.get('can_e_fresh'):self.arb_energy=f"{s['can_e']} J"
+                else:self.arb_energy='— J'
+            else:
+                self.arb_energy='— J'
         else:
-            self.can_energy='— J';self.uart_metrics=''
+            self.arb_power='— W';self.arb_energy='— J'
         self._update_power_flow(s,v,fresh,now)
         self.setAccessibleDescription(self.detail+'; '+'; '.join(k+': '+x[1] for k,x in self.states.items()))
 
@@ -369,8 +389,8 @@ class BoardInstruments(QtWidgets.QWidget):
         if not grouped:
             card=r.adjusted(2,2,-2,-2)
             p.setPen(QtGui.QPen(QtGui.QColor(30,41,59,180),1));p.setBrush(QtGui.QColor(15,24,38,200));p.drawRoundedRect(card,10,10)
-        diameter=max(45,min(r.width()-18,r.height()-34))
-        arc_top=r.y()+(r.height()-(diameter+22))/2
+        diameter=max(45,min(r.width()-18,r.height()-36))
+        arc_top=r.y()+(r.height()-(diameter+24))/2
         arc=QtCore.QRectF(r.center().x()-diameter/2,arc_top,diameter,diameter)
         width=7;p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
         p.setPen(QtGui.QPen(QtGui.QColor(TRACK),width,QtCore.Qt.PenStyle.SolidLine,QtCore.Qt.PenCapStyle.RoundCap));p.drawArc(arc,225*16,-270*16)
@@ -380,9 +400,10 @@ class BoardInstruments(QtWidgets.QWidget):
             angle=math.radians(225-270*fraction);center=arc.center()
             direction=QtCore.QPointF(math.cos(angle),-math.sin(angle))
             p.setPen(QtGui.QPen(QtGui.QColor(INK),2));p.drawLine(center+direction*(diameter*.36),center+direction*(diameter*.49))
-        self.text(p,QtCore.QRectF(r.x(),arc.y()+diameter*.30,r.width(),28),'—' if d.value is None else f'{d.value:.1f}' if d.unit=='V' else f'{d.value:+.0f}',20 if r.width()>130 else 16,INK,True)
-        self.text(p,QtCore.QRectF(r.x(),arc.y()+diameter*.55,r.width(),18),d.unit,9,MUTED)
-        self.text(p,QtCore.QRectF(r.x(),arc.bottom()-2,r.width(),18),d.title,9,INK,True)
+        wide=r.width()>130
+        self.text(p,QtCore.QRectF(r.x(),arc.y()+diameter*.25,r.width(),30),'—' if d.value is None else f'{d.value:.1f}' if d.unit=='V' else f'{d.value:+.0f}',22 if wide else 16,INK,True)
+        self.text(p,QtCore.QRectF(r.x(),arc.y()+diameter*.54,r.width(),22),d.unit,13 if wide else 10.5,MUTED,True)
+        self.text(p,QtCore.QRectF(r.x(),arc.bottom()-2,r.width(),22),d.title,12.5 if wide else 10,INK,True)
         self.hitboxes.append((r,key,self.states[key][1]+'\n'+self.states[key][2]+'\n'+d.detail+f'\nDial scale {d.low:g} to {d.high:g} {d.unit}. Capacitor/load/current use the energy bar’s existing sample average.'))
 
     def paint_light(self,p,key,r):
@@ -403,37 +424,38 @@ class BoardInstruments(QtWidgets.QWidget):
 
     def paint_command_box(self,p,r):
         p.setPen(QtGui.QPen(QtGui.QColor(TRACK),1));p.setBrush(QtGui.QColor(20,35,52,225));p.drawRoundedRect(r,9,9)
-        can_w=r.width()*0.60
+        can_w=r.width()*0.36;uart_w=r.width()*0.34
         can_rect=QtCore.QRectF(r.x(),r.y(),can_w,r.height())
-        uart_rect=QtCore.QRectF(r.x()+can_w,r.y(),r.width()-can_w,r.height())
-        p.setPen(QtGui.QPen(QtGui.QColor(TRACK),1));p.drawLine(QtCore.QPointF(uart_rect.x(),r.y()+8),QtCore.QPointF(uart_rect.x(),r.bottom()-8))
+        uart_rect=QtCore.QRectF(r.x()+can_w,r.y(),uart_w,r.height())
+        arb_rect=QtCore.QRectF(r.x()+can_w+uart_w,r.y(),r.width()-can_w-uart_w,r.height())
+        p.setPen(QtGui.QPen(QtGui.QColor(TRACK),1))
+        p.drawLine(QtCore.QPointF(uart_rect.x(),r.y()+8),QtCore.QPointF(uart_rect.x(),r.bottom()-8))
+        p.drawLine(QtCore.QPointF(arb_rect.x(),r.y()+8),QtCore.QPointF(arb_rect.x(),r.bottom()-8))
         compact=r.height()<58
-        # Left half: CAN status + budget power & energy
+        f=self.font();f.setPointSizeF(7.5);f.setBold(False)
+        # Left: CAN status
         cname,cval,ccol,ctip=self.lights['can']
         p.setPen(QtCore.Qt.PenStyle.NoPen);p.setBrush(instrument_color(ccol))
-        p.drawEllipse(QtCore.QPointF(can_rect.x()+14,can_rect.center().y()),5,5)
-        left_w=max(64.0,can_rect.width()*0.62)
-        self.text(p,QtCore.QRectF(can_rect.x()+26,can_rect.y()+4,left_w,can_rect.height()/2-2),cname,9.5 if not compact else 8.5,INK,True,QtCore.Qt.AlignmentFlag.AlignLeft|QtCore.Qt.AlignmentFlag.AlignVCenter)
-        f=self.font();f.setPointSizeF(7.5);f.setBold(False);p.setFont(f);p.setPen(instrument_color(ccol))
-        elided=QtGui.QFontMetrics(f).elidedText(cval,QtCore.Qt.TextElideMode.ElideRight,round(left_w))
-        p.drawText(QtCore.QRectF(can_rect.x()+26,can_rect.y()+can_rect.height()/2-1,left_w,can_rect.height()/2-3),QtCore.Qt.AlignmentFlag.AlignLeft|QtCore.Qt.AlignmentFlag.AlignVCenter,elided)
-        # CAN Power & Energy on the right side of the CAN section
-        metric_x=can_rect.x()+26+left_w;metric_w=max(32.0,can_rect.right()-metric_x-8)
-        self.text(p,QtCore.QRectF(metric_x,can_rect.y()+4,metric_w,can_rect.height()/2-2),self.budget,9.5 if not compact else 8.5,self.source_color if self.fresh else MUTED,True,QtCore.Qt.AlignmentFlag.AlignRight|QtCore.Qt.AlignmentFlag.AlignVCenter)
-        self.text(p,QtCore.QRectF(metric_x,can_rect.y()+can_rect.height()/2-1,metric_w,can_rect.height()/2-3),self.can_energy,8.5 if not compact else 7.5,INK if self.fresh else MUTED,True,QtCore.Qt.AlignmentFlag.AlignRight|QtCore.Qt.AlignmentFlag.AlignVCenter)
-        self.hitboxes.append((can_rect,'can',ctip+f'\nActive source: {self.source} ({self.budget} / {self.can_energy})'))
-        # Right half: UART status
+        p.drawEllipse(QtCore.QPointF(can_rect.x()+13,can_rect.center().y()),5,5)
+        cw=max(24.0,can_rect.width()-28)
+        self.text(p,QtCore.QRectF(can_rect.x()+24,can_rect.y()+4,cw,can_rect.height()/2-2),cname,9.5 if not compact else 8.5,INK,True,QtCore.Qt.AlignmentFlag.AlignLeft|QtCore.Qt.AlignmentFlag.AlignVCenter)
+        p.setFont(f);p.setPen(instrument_color(ccol))
+        p.drawText(QtCore.QRectF(can_rect.x()+24,can_rect.y()+can_rect.height()/2-1,cw,can_rect.height()/2-3),QtCore.Qt.AlignmentFlag.AlignLeft|QtCore.Qt.AlignmentFlag.AlignVCenter,QtGui.QFontMetrics(f).elidedText(cval,QtCore.Qt.TextElideMode.ElideRight,round(cw)))
+        self.hitboxes.append((can_rect,'can',ctip+f'\nArbitrated: {self.source} ({self.arb_power} / {self.arb_energy})'))
+        # Middle: UART status
         uname,uval,ucol,utip=self.lights['uart']
         p.setPen(QtCore.Qt.PenStyle.NoPen);p.setBrush(instrument_color(ucol))
-        p.drawEllipse(QtCore.QPointF(uart_rect.x()+14,uart_rect.center().y()),5,5)
-        utext_w=max(20.0,uart_rect.width()-32)
-        self.text(p,QtCore.QRectF(uart_rect.x()+26,uart_rect.y()+4,utext_w,uart_rect.height()/2-2),uname,9.5 if not compact else 8.5,INK,True,QtCore.Qt.AlignmentFlag.AlignLeft|QtCore.Qt.AlignmentFlag.AlignVCenter)
-        if self.uart_metrics:
-            self.text(p,QtCore.QRectF(uart_rect.x()+26,uart_rect.y()+4,utext_w,uart_rect.height()/2-2),self.uart_metrics,8.0,INK,True,QtCore.Qt.AlignmentFlag.AlignRight|QtCore.Qt.AlignmentFlag.AlignVCenter)
+        p.drawEllipse(QtCore.QPointF(uart_rect.x()+13,uart_rect.center().y()),5,5)
+        uw=max(24.0,uart_rect.width()-28)
+        self.text(p,QtCore.QRectF(uart_rect.x()+24,uart_rect.y()+4,uw,uart_rect.height()/2-2),uname,9.5 if not compact else 8.5,INK,True,QtCore.Qt.AlignmentFlag.AlignLeft|QtCore.Qt.AlignmentFlag.AlignVCenter)
         p.setFont(f);p.setPen(instrument_color(ucol))
-        elided_u=QtGui.QFontMetrics(f).elidedText(uval,QtCore.Qt.TextElideMode.ElideRight,round(utext_w))
-        p.drawText(QtCore.QRectF(uart_rect.x()+26,uart_rect.y()+uart_rect.height()/2-1,utext_w,uart_rect.height()/2-3),QtCore.Qt.AlignmentFlag.AlignLeft|QtCore.Qt.AlignmentFlag.AlignVCenter,elided_u)
+        p.drawText(QtCore.QRectF(uart_rect.x()+24,uart_rect.y()+uart_rect.height()/2-1,uw,uart_rect.height()/2-3),QtCore.Qt.AlignmentFlag.AlignLeft|QtCore.Qt.AlignmentFlag.AlignVCenter,QtGui.QFontMetrics(f).elidedText(uval,QtCore.Qt.TextElideMode.ElideRight,round(uw)))
         self.hitboxes.append((uart_rect,'uart',utip))
+        # Right: Final arbitrated W / J from SCV2
+        aw=max(24.0,arb_rect.width()-16)
+        self.text(p,QtCore.QRectF(arb_rect.x()+8,arb_rect.y()+4,aw,arb_rect.height()/2-2),self.arb_power,10.5 if not compact else 9.0,self.source_color if self.fresh else MUTED,True,QtCore.Qt.AlignmentFlag.AlignRight|QtCore.Qt.AlignmentFlag.AlignVCenter)
+        self.text(p,QtCore.QRectF(arb_rect.x()+8,arb_rect.y()+arb_rect.height()/2-1,aw,arb_rect.height()/2-3),self.arb_energy,9.5 if not compact else 8.5,INK if self.fresh else MUTED,True,QtCore.Qt.AlignmentFlag.AlignRight|QtCore.Qt.AlignmentFlag.AlignVCenter)
+        self.hitboxes.append((arb_rect,'source',f'Arbitrated input: {self.source}\nPower limit: {self.arb_power}\nBuffer energy: {self.arb_energy}'))
 
     def paint_footer(self,p):
         keys=('swen','pi','learn','burst','fault');gap=(self.width()-24)/len(keys)
