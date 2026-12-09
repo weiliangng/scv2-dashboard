@@ -1,4 +1,5 @@
 """Painted board instruments, driven by the existing energy-bar refresh only."""
+from collections import deque
 from dataclasses import dataclass
 import math
 
@@ -7,6 +8,74 @@ from setup_backend import resource
 from setup_state import board_state, transport_states, source_text, GREY, GREEN, RED, AMBER, BLUE
 
 INK='#e5edf6';MUTED='#91a3b8';TRACK='#283749';PANEL='#111722'
+
+
+def _cubic_bezier(p0,c0,c1,p1,steps=80):
+    pts=[]
+    for i in range(steps+1):
+        t=i/steps;u=1-t
+        pts.append((u**3*p0[0]+3*u**2*t*c0[0]+3*u*t**2*c1[0]+t**3*p1[0],
+                    u**3*p0[1]+3*u**2*t*c0[1]+3*u*t**2*c1[1]+t**3*p1[1]))
+    return pts
+
+
+def _multi_bezier(nodes,steps=64):
+    pts=[]
+    for i in range(len(nodes)-1):
+        p0,_,d0,h0=nodes[i];p1,d1,_,h1=nodes[i+1]
+        seg=_cubic_bezier(p0,(p0[0]+d0[0]*h0,p0[1]+d0[1]*h0),(p1[0]-d1[0]*h1,p1[1]-d1[1]*h1),p1,steps)
+        pts.extend(seg[1:] if i>0 else seg)
+    return pts
+
+
+def _resample_path(raw_pts,step=4.0):
+    """Resample polyline into uniform arc-length steps (normalized to 3120x1400)."""
+    cum=[0.0]
+    for a,b in zip(raw_pts,raw_pts[1:]):
+        cum.append(cum[-1]+math.hypot(b[0]-a[0],b[1]-a[1]))
+    total=cum[-1]
+    out=[];j=0;s=0.0
+    while s<=total:
+        while j<len(cum)-2 and cum[j+1]<s:j+=1
+        seg=max(1e-6,cum[j+1]-cum[j]);t=(s-cum[j])/seg
+        x=raw_pts[j][0]+t*(raw_pts[j+1][0]-raw_pts[j][0])
+        y=raw_pts[j][1]+t*(raw_pts[j+1][1]-raw_pts[j][1])
+        out.append((x/3120.0,y/1400.0))
+        s+=step
+    return out,total
+
+
+def _build_power_paths():
+    # VBUS node near CN2/U1 on the PCB, matching generate_wiring_diagram.py endpoints.
+    j_bus=(1145.0,492.0)
+    # 1. Cap/Converter branch: J_bus -> L1/bridge loop -> CN1 -> Supercap Bank (+ = charging cap)
+    cap_wire=_cubic_bezier((1292.0,144.4),(1476.0,144.4),(1492.0,311.4),(1676.0,311.4))
+    cap_raw=[j_bus,(1110.0,382.0),(125.0,382.0),(125.0,118.0),(1120.0,118.0),(1236.1,144.4),(1292.0,144.4)]+cap_wire[1:]+[(1735.8,311.4)]
+    # 2. Load branch: J_bus -> R1 -> U1 -> M3508 Motor (+ = motor consuming power)
+    load_wire=_multi_bezier([
+        ((1292.0,318.4),(1,0),(1,0),120),
+        ((1750.0,675.0),(1,0),(1,0),120),
+        ((2520.0,675.0),(1,0),(1,0),45),
+        ((2621.0,591.2),(0,-1),(0,-1),40),
+        ((2744.7,507.3),(1,0),(1,0),45),
+    ])
+    load_raw=[j_bus,(1125.0,345.0),(1236.1,318.4),(1292.0,318.4)]+load_wire[1:]
+    # 3. Battery branch: M600 Battery -> CN2 -> J_bus (+ = battery supplying power)
+    bat_wire=_multi_bezier([
+        ((1761.2,940.3),(-0.94,-0.34),(-0.94,-0.34),100),
+        ((1540.0,765.0),(-0.50,-0.865),(-0.50,-0.865),120),
+        ((1292.0,492.2),(-1,0),(-1,0),110),
+    ])
+    bat_raw=bat_wire+[(1236.1,492.2),j_bus]
+    return {'cap':_resample_path(cap_raw),'load':_resample_path(load_raw),'bat':_resample_path(bat_raw)}
+
+
+POWER_PATHS=_build_power_paths()
+pcb_trace_points={
+    'cap':  ((1145/3120,492/1400),(1110/3120,382/1400),(125/3120,382/1400),(125/3120,118/1400),(1120/3120,118/1400),(1236.1/3120,144.4/1400)),
+    'load': ((1145/3120,492/1400),(1125/3120,345/1400),(1236.1/3120,318.4/1400)),
+    'bat':  ((1236.1/3120,492.2/1400),(1145/3120,492/1400)),
+}
 
 
 def instrument_color(value):
@@ -70,6 +139,9 @@ class BoardInstruments(QtWidgets.QWidget):
         self.states={};self.dials={};self.lights={};self.source='NO DATA';self.source_color=GREY
         self.budget='— W';self.can_energy='— J';self.uart_metrics=''
         self.detail='Waiting for telemetry';self.hitboxes=[];self.focus_index=0;self.fresh=False
+        self._energy_hist=deque(maxlen=32);self._de_dt=0.0;self._anim_now=None
+        self._dot_phase={'cap':0.0,'load':0.0,'bat':0.0}
+        self.branch_power={'cap':0.0,'load':0.0,'bat':0.0,'bat_mode':'stale'}
         self.set_frame(None,None,False,{},0)
 
     def set_frame(self,s,v,fresh,context,now):
@@ -114,7 +186,52 @@ class BoardInstruments(QtWidgets.QWidget):
             else:self.uart_metrics=''
         else:
             self.can_energy='— J';self.uart_metrics=''
+        self._update_power_flow(s,v,fresh,now)
         self.setAccessibleDescription(self.detail+'; '+'; '.join(k+': '+x[1] for k,x in self.states.items()))
+
+    def _update_power_flow(self,s,v,fresh,now):
+        dt=0.0 if self._anim_now is None or now<self._anim_now else min(0.1,now-self._anim_now)
+        self._anim_now=now
+        if not fresh or not s:
+            self._energy_hist.clear();self._de_dt=0.0
+            self.branch_power={'cap':0.0,'load':0.0,'bat':0.0,'bat_mode':'stale'}
+            return
+        p_load=v.load_w if v else s['vb_mV']*s['il_mA']/1_000_000.0
+        p_cap=v.voltage_v*v.current_a if v else s['vc_mV']*s['io_mA']/1_000_000.0
+        p_sum=p_load+p_cap
+        decision=s.get('decision',2);phase=s.get('feedback',0)
+        p_limit=None;ref_e=None
+        if decision==5 and all(s.get(k) for k in ('uart_p_valid','uart_p_fresh','uart_e_valid','uart_e_fresh')):
+            p_limit=float(s['uart_p']);ref_e=float(s['uart_e'])
+        elif decision==4:
+            if phase in (2,3):
+                p_limit=s.get('held_budget_mW',s.get('pset_W',0)*1000)/1000.0-(5.0 if phase==3 else 0.0)
+            elif s.get('can_p_valid') and s.get('can_p_fresh'):
+                p_limit=float(s['can_p'])
+            if s.get('can_e_valid') and s.get('can_e_fresh') and not s.get('can_e_disabled'):
+                ref_e=float(s['can_e'])
+        unbounded=ref_e is not None and 0.0<ref_e<60.0
+        if unbounded:
+            if self._energy_hist and now<self._energy_hist[-1][0]:self._energy_hist.clear()
+            if not self._energy_hist or now-self._energy_hist[-1][0]>=0.01:
+                self._energy_hist.append((now,ref_e))
+            while len(self._energy_hist)>2 and now-self._energy_hist[0][0]>0.6:
+                self._energy_hist.popleft()
+        else:
+            self._energy_hist.clear();self._de_dt=0.0
+        if p_limit is not None and unbounded and (abs(p_sum)>3.0 or len(self._energy_hist)>=2):
+            if len(self._energy_hist)>=2 and self._energy_hist[-1][0]-self._energy_hist[0][0]>=0.12:
+                raw_de=(self._energy_hist[-1][1]-self._energy_hist[0][1])/(self._energy_hist[-1][0]-self._energy_hist[0][0])
+                self._de_dt=0.7*self._de_dt+0.3*raw_de
+            p_bat=p_limit-self._de_dt
+            bat_mode='referee P_limit - dE/dt'
+        else:
+            p_bat=p_sum;bat_mode='sum Vbus*Iload + Vcap*Icap'
+        self.branch_power={'cap':p_cap,'load':p_load,'bat':p_bat,'bat_mode':bat_mode}
+        for k,pw in (('cap',p_cap),('load',p_load),('bat',p_bat)):
+            if abs(pw)>=1.0:
+                speed=math.copysign(min(320.0,28.0+1.15*abs(pw)),pw)
+                self._dot_phase[k]=(self._dot_phase[k]+speed*dt)%44.0
 
     def regions(self):
         w=self.width();h=self.height();pad=12;footer=38
@@ -194,6 +311,7 @@ class BoardInstruments(QtWidgets.QWidget):
             self._scaled=self.pixmap.scaled(round(board.width()*key[2]),round(board.height()*key[2]),QtCore.Qt.AspectRatioMode.KeepAspectRatio,QtCore.Qt.TransformationMode.SmoothTransformation)
             self._scaled.setDevicePixelRatio(key[2]);self._scale_key=key
         p.drawPixmap(board.topLeft(),self._scaled)
+        self.paint_power_flow(p,board)
         for (key,d),r in zip(self.dials.items(),dial_rects):self.paint_dial(p,key,d,r,bool(groups))
         for key in ('esp','usb'):self.paint_light(p,key,boxes[key])
         self.paint_command_box(p,boxes['command'])
@@ -201,6 +319,38 @@ class BoardInstruments(QtWidgets.QWidget):
         if self.hasFocus() and self.hitboxes:
             r,_,_=self.hitboxes[self.focus_index%len(self.hitboxes)]
             p.setBrush(QtCore.Qt.BrushStyle.NoBrush);p.setPen(QtGui.QPen(QtGui.QColor('#e2e8f0'),1,QtCore.Qt.PenStyle.DashLine));p.drawRoundedRect(r,4,4)
+
+    def paint_power_flow(self,p,board):
+        # Subtle PCB trace rails showing converter and VBUS paths on the board.
+        for key,pts in pcb_trace_points.items():
+            poly=QtGui.QPolygonF([QtCore.QPointF(board.x()+nx*board.width(),board.y()+ny*board.height()) for nx,ny in pts])
+            p.setPen(QtGui.QPen(QtGui.QColor(226,232,240,65),max(1.2,board.width()*0.0014),QtCore.Qt.PenStyle.SolidLine,QtCore.Qt.PenCapStyle.RoundCap,QtCore.Qt.PenJoinStyle.RoundJoin))
+            p.setBrush(QtCore.Qt.BrushStyle.NoBrush);p.drawPolyline(poly)
+        spacing=44.0;step=4.0
+        for key in ('cap','load','bat'):
+            pw=self.branch_power[key];active=self.fresh and abs(pw)>=1.0
+            samples,total=POWER_PATHS[key]
+            dot_r=max(2.0,min(4.2,board.width()*(0.0022 if not active else 0.0024+0.0010*min(1.0,abs(pw)/220.0))))
+            glow_r=dot_r*1.85
+            fill=QtGui.QColor(250,204,21,245 if active else 75)
+            halo=QtGui.QColor(245,158,11,70 if active else 0)
+            s=self._dot_phase[key]%spacing
+            while s<=total:
+                idx=min(len(samples)-1,round(s/step))
+                nx,ny=samples[idx]
+                pt=QtCore.QPointF(board.x()+nx*board.width(),board.y()+ny*board.height())
+                if active:
+                    p.setPen(QtCore.Qt.PenStyle.NoPen);p.setBrush(halo);p.drawEllipse(pt,glow_r,glow_r)
+                p.setPen(QtCore.Qt.PenStyle.NoPen);p.setBrush(fill);p.drawEllipse(pt,dot_r,dot_r)
+                s+=spacing
+        # Interactive hitbox on the PCB power stage explaining the Falstad power flow.
+        stage=QtCore.QRectF(board.x()+0.025*board.width(),board.y()+0.075*board.height(),0.37*board.width(),0.32*board.height())
+        bp=self.branch_power
+        tip=(f"Power flow (yellow dots):\n"
+             f"Load: {bp['load']:+.1f} W (Vbus × Iload)\n"
+             f"Cap: {bp['cap']:+.1f} W (Vcap × Icap, + = charging)\n"
+             f"Battery: {bp['bat']:+.1f} W ({bp['bat_mode']})")
+        self.hitboxes.append((stage,'power',tip))
 
     def paint_leaders(self,p,board):
         for key,pts in self.LEADERS:

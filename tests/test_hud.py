@@ -225,5 +225,28 @@ class HudUiTests(unittest.TestCase):
         self.assertEqual(transport_states(context|{'stream_boot_id':8},True,100)['esp'][0],AMBER)
         self.assertEqual(transport_states(context,False,100)['esp'][0],GREY)
 
+    def test_falstad_power_flow_estimates_and_animation(self):
+        import time
+        page=HudPage();t0=time.monotonic()
+        # Unbounded referee energy (40 J) with falling energy -> P_bat = P_limit - dE/dt
+        s1=sample(vb_mV=24000,il_mA=5000,vc_mV=25000,io_mA=1000,can_p=80,can_e=40)
+        page.set_sample(s1,received_at=t0)
+        self.assertAlmostEqual(page.monitor.branch_power['load'],120.0)
+        self.assertAlmostEqual(page.monitor.branch_power['cap'],25.0)
+        p0=page.monitor._dot_phase['load']
+        s2=sample(vb_mV=24000,il_mA=5000,vc_mV=25000,io_mA=1000,can_p=80,can_e=36)
+        page.set_sample(s2,received_at=t0+0.25)
+        page.refresh_quality(t0+0.25)
+        self.assertIn('referee',page.monitor.branch_power['bat_mode'])
+        self.assertGreater(page.monitor.branch_power['bat'],80.0)
+        self.assertNotEqual(page.monitor._dot_phase['load'],p0)
+        # Bounded referee energy (60 J) -> falls back to summing load + cap
+        page.reset()
+        page.set_sample(sample(vb_mV=24000,il_mA=5000,vc_mV=25000,io_mA=-1000,can_p=80,can_e=60),received_at=t0+0.5)
+        page.refresh_quality(t0+0.5)
+        self.assertIn('sum',page.monitor.branch_power['bat_mode'])
+        self.assertAlmostEqual(page.monitor.branch_power['bat'],95.0)
+        page.close()
+
 if __name__ == "__main__":
     unittest.main()
