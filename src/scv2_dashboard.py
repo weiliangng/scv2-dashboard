@@ -109,7 +109,7 @@ MODE_OUT = ("BITS 00", "ALGORITHM", "BITS 10", "BITS 11")
 GRAPH_SWEEP_SECONDS = 30.0
 GRAPH_HISTORY_SECONDS = GRAPH_SWEEP_SECONDS
 GRAPH_HISTORY_MAX_SAMPLES = 3_600
-GRAPH_REFRESH_HZ = 2.0
+GRAPH_REFRESH_HZ = 5.0
 CAN_DECISION = DECISION.index("CAN")
 UART_DECISION = DECISION.index("UART")
 
@@ -710,22 +710,13 @@ class Dashboard(QtWidgets.QMainWindow):
         controls.addWidget(self.auto_telemetry)
         controls.addStretch(1)
         root_layout.addLayout(controls)
-        # Connected counters grow; keep them from widening the transport toolbar.
-        status_row = QtWidgets.QHBoxLayout()
         for label in (self.connection, self.packet_status, self.data_rate):
-            label.setWordWrap(True)
-            status_row.addWidget(label, 1)
-        root_layout.addLayout(status_row)
-        self.plot_controls=QtWidgets.QWidget()
-        plot_bar=QtWidgets.QHBoxLayout(self.plot_controls);plot_bar.setContentsMargins(0,0,0,0)
-        self.live_plots=QtWidgets.QCheckBox('Live plots (2 Hz)');self.live_plots.setChecked(False)
-        self.live_plots.setToolTip('Plot drawing is optional. Full telemetry logging and numeric status continue while paused.')
-        refresh_plots=QtWidgets.QPushButton('Refresh visible plots')
-        refresh_plots.clicked.connect(self.refresh_visible_plots)
-        self.live_plots.toggled.connect(lambda _:self.refresh_visible_plots())
-        plot_bar.addWidget(self.live_plots);plot_bar.addWidget(refresh_plots)
-        plot_bar.addWidget(QtWidgets.QLabel('Live plots start paused; telemetry logging continues independently.'));plot_bar.addStretch(1)
-        root_layout.addWidget(self.plot_controls)
+            label.hide()
+        self.live_plots = QtWidgets.QCheckBox('Live plots (5 Hz)', self)
+        self.live_plots.setChecked(True)
+        self.live_plots.hide()
+        self.plot_controls = QtWidgets.QWidget(self)
+        self.plot_controls.hide()
 
         self.tabs = QtWidgets.QTabWidget()
         self.tabs.addTab(self._live_values_page(), "Values")

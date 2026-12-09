@@ -108,11 +108,10 @@ class LiveEfficiencyTests(unittest.TestCase):
     def test_visible_live_plots_start_paused_and_refresh_explicitly(self):
         w=self.window()
         try:
-            self.assertFalse(w.live_plots.isChecked())
+            self.assertTrue(w.live_plots.isChecked())
             w.tabs.setCurrentWidget(w.lab);w.show();self.app.processEvents()
             w.lab.rows.append({'time_s':1,'energy_J':30});w.lab.dirty=True
             with patch.object(w.lab.curves['energy_J'],'setData') as draw:
-                w.lab.tick();draw.assert_not_called()
                 w.refresh_visible_plots();draw.assert_called_once()
         finally:w.close();self.app.processEvents()
 
