@@ -61,13 +61,14 @@ def main():
             w.consume_sample(s)
             d1='D1,1000,2DF9BBF6,000000010000000200000003,40000000,440,32,309,144,2000000,253983,-3000000,2177039,600000,2,0,750,-125,1250000,600,50000,500000'
             w.consume_packet((d1+'\n').encode(),None)
-            page.revision.setCurrentIndex(1);page.refresh();app.processEvents()
-            assert '65.0 W' in page.source_label.text()
+            page.refresh();app.processEvents()
+            assert w.hud_page.monitor.budget=='65 W'
             for i in range(5):
                 page.stages.setCurrentRow(i);app.processEvents();w.grab().save(str(out/f'{i+1:02d}-setup.png'))
                 assert w.width()==1280
             page.sample_at=time.monotonic()-5;page.stages.setCurrentRow(3);page.refresh();app.processEvents()
-            assert 'stale' in page.port_labels['bus'][1].text();w.grab().save(str(out/'06-stale.png'))
+            w.tabs.setCurrentWidget(w.hud_page);w.hud_page.refresh_quality(w.hud_page.received_at+5);app.processEvents()
+            assert w.hud_page.monitor.dials['bus'].value is None;w.grab().save(str(out/'06-stale.png'))
             with patch.object(QtWidgets.QFileDialog,'getExistingDirectory',return_value=str(out)):
                 page.export_report();wait_job()
             assert page.status.text().startswith('Saved'),page.status.text()

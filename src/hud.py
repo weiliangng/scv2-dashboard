@@ -7,6 +7,7 @@ import time
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from hud_config import HUD_CONFIG, HudConfig
+from board_hud import BoardInstruments
 
 
 @dataclass(frozen=True)
@@ -104,13 +105,6 @@ class PowerBars(QtWidgets.QWidget):
         self.setMinimumHeight(154)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
         self.setAccessibleName("Capacitor energy, potential power, and measured converter current bars")
-        self.current_label = QtWidgets.QLabel("Output — A", self)
-        self.current_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        self.current_label.setStyleSheet("font-weight: 600;")
-
-    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self.current_label.setGeometry(0, 78, self.width(), 26)
 
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:  # noqa: N802
         del event
@@ -173,64 +167,29 @@ class HudPage(QtWidgets.QScrollArea):
         self.received_at: float | None = None
         self.wireless = False
         self.sample: dict[str, int] | None = None
+        self.context = {}
         self.setWidgetResizable(True)
         self.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         body = QtWidgets.QWidget()
         self.setWidget(body)
         layout = QtWidgets.QVBoxLayout(body)
-        layout.setContentsMargins(cfg.padding, cfg.padding, cfg.padding, cfg.padding)
-        layout.setSpacing(12)
-        title = QtWidgets.QLabel("Chassis energy monitor")
-        title.setStyleSheet("font-size: 22px; font-weight: 700;")
-        layout.addWidget(title)
+        layout.setContentsMargins(cfg.padding, 12, cfg.padding, 12)
+        layout.setSpacing(8)
+        header = QtWidgets.QHBoxLayout()
+        header.addStretch(1)
         self.quality = QtWidgets.QLabel()
-        layout.addWidget(self.quality)
-        self.energy = QtWidgets.QLabel("— J · —%")
-        self.energy.setStyleSheet("font-size: 28px; font-weight: 600;")
-        self.potential = QtWidgets.QLabel("Potential unavailable")
-        self.potential.setStyleSheet("font-size: 18px;")
-        self.voltage = QtWidgets.QLabel("— V")
-        for widget in (self.energy, self.voltage, self.potential):
-            widget.setWordWrap(True)
-            layout.addWidget(widget)
+        self.quality.setWordWrap(True)
+        header.addWidget(self.quality)
+        layout.addLayout(header)
         self.bars = PowerBars(cfg)
-        self.current = self.bars.current_label
         layout.addWidget(self.bars)
-        self.notes = QtWidgets.QLabel()
-        self.notes.setWordWrap(True)
-        layout.addWidget(self.notes)
-        self.boxes: dict[str, QtWidgets.QLineEdit] = {}
-        self._add_fields(layout, "Referee inputs · received by SCV2", (
-            ("can_p", "CAN power_limit"), ("can_e", "CAN energy_buffer"),
-            ("uart_p", "UART power_limit"), ("uart_e", "UART energy_buffer"),
-            ("budget", "Potential-power budget"), ("control", "Controller / switching")))
-        self._add_fields(layout, f"0x077 telemetry quantities · {cfg.average_samples}-sample average", (
-            ("load", "Chassis load (Vbus × Iload)"), ("voltage", "Capacitor voltage"),
-            ("current", "Measured output current"), ("vbus_ovp", "Vbus OVP latch · bit 0"),
-            ("vcap_ovp", "Vcap OVP latch · bit 1"), ("fresh", "CAN command fresh · bit 2"),
-            ("status", "Equivalent status byte"), ("ceiling", "Runtime charge ceiling")))
-        foot = QtWidgets.QLabel(
-            "Yellow: estimated usable energy from voltage. Green/red: referee budget minus chassis load; "
-            "this is potential power, not measured flow. The lower strip uses measured output current only.\n"
-            "T1 supplies the measurements and status flags. CAN 0x077 uses an averaged, unsigned load value; "
-            "the load shown here is calculated from T1. Byte 6 is reserved (zero).")
-        foot.setWordWrap(True)
-        layout.addWidget(foot)
-        layout.addStretch(1)
+        self.monitor = BoardInstruments()
+        layout.addWidget(self.monitor, 1)
         self.refresh_quality()
 
-    def _add_fields(self, layout: QtWidgets.QVBoxLayout, title: str,
-                    fields: tuple[tuple[str, str], ...]) -> None:
-        group = QtWidgets.QGroupBox(title)
-        form = QtWidgets.QFormLayout(group)
-        form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
-        for key, caption in fields:
-            box = QtWidgets.QLineEdit("—")
-            box.setReadOnly(True)
-            box.setAccessibleName(caption)
-            self.boxes[key] = box
-            form.addRow(caption, box)
-        layout.addWidget(group)
+    def set_transport_context(self, context):
+        # Cached metadata only; enumeration and HTTP requests never run here.
+        self.context = context
 
     def reset(self) -> None:
         self.sample = None
@@ -238,17 +197,10 @@ class HudPage(QtWidgets.QScrollArea):
         self.pending_values = None
         self.received_at = None
         self.bars.values = None
-        self.energy.setText("— J · —%")
-        self.voltage.setText("— V")
-        self.potential.setText("Potential unavailable")
-        self.current.setText("Output — A")
-        self.notes.clear()
-        for box in self.boxes.values():
-            box.setText("—")
         self.refresh_quality()
 
     def accumulate_sample(self, sample: dict[str, int], received_at: float | None = None) -> None:
-        """Add one valid T1 record without forcing an intermediate widget redraw."""
+        """Add every sample to the existing energy/current average; no drawing."""
         self.sample = sample.copy()
         self.received_at = time.monotonic() if received_at is None else received_at
         self.pending_values = hud_values(sample, self.cfg, self.averager.add(sample))
@@ -266,59 +218,21 @@ class HudPage(QtWidgets.QScrollArea):
         v = self.pending_values
         assert v is not None
         self.bars.values = v
-        self.energy.setText(f"{v.energy_j:,.0f} J · {v.fraction:.1%}")
-        self.voltage.setText(f"{v.voltage_v:.2f} V")
-        arrow = "→" if v.current_a > 0 else "←" if v.current_a < 0 else ""
-        self.current.setText(f"Output {abs(v.current_a):.2f} A {arrow}".rstrip())
-        if v.potential_w is None:
-            self.potential.setText(f"Potential unavailable · {v.budget_source}")
-        else:
-            arrow = "→" if v.potential_w > 0 else "←" if v.potential_w < 0 else ""
-            self.potential.setText(f"{v.potential_w:+.1f} W {arrow}   |   Load {v.load_w:.1f} W")
-        notes = []
-        if not self.cfg.cap_cutoff_v <= v.voltage_v <= self.cfg.cap_ceiling_v:
-            notes.append("Voltage outside nominal energy window; fill clamped")
-        if v.potential_w is not None and abs(v.potential_w) > self.cfg.power_full_scale_w:
-            notes.append("Potential power over display scale")
-        if abs(v.current_a) > self.cfg.current_full_scale_a:
-            notes.append("Measured current over ±15 A configured output limit / display scale")
-        self.notes.setText(" · ".join(notes))
-        for name in ("can_p", "can_e", "uart_p", "uart_e"):
-            unit = "W" if name.endswith("_p") else "J"
-            if name == "can_e" and sample["can_e_disabled"]:
-                value = f"Disabled (sentinel {sample[name]})"
-            elif not sample[name + "_valid"]:
-                value = "Unavailable · invalid / not received"
-            else:
-                value = f"{sample[name]} {unit}"
-            freshness = "fresh" if sample[name + "_fresh"] else "stale"
-            self.boxes[name].setText(f"{value} · {freshness}")
-        decisions = ("Fault disable", "Idle / UVLO", "No source", "Manual", "CAN", "UART", "Measure", "Direct GPIO")
-        decision = sample["decision"]
-        state = decisions[decision] if 0 <= decision < len(decisions) else f"Unknown ({decision})"
-        values = {
-            "budget": f"{v.budget_w:g} W · {v.budget_source}" if v.budget_w is not None else v.budget_source,
-            "control": f"{state} · SWEN {'ON' if sample['swen_out'] else 'OFF'}",
-            "load": f"{v.load_w:.2f} W", "voltage": f"{v.voltage_v:.3f} V",
-            "current": f"{v.current_a:+.3f} A",
-            "vbus_ovp": "LATCHED" if v.status & 1 else "Clear",
-            "vcap_ovp": "LATCHED" if v.status & 2 else "Clear",
-            "fresh": "Fresh (≤300 ms)" if v.status & 4 else "Stale / no valid CAN command",
-            "status": f"0x{v.status:02X} · reconstructed from T1 flags",
-            "ceiling": f"{sample['vcap_max_mV'] / 1000:.3f} V",
-        }
-        for key, value in values.items():
-            self.boxes[key].setText(value)
         self.refresh_quality()
 
     def refresh_quality(self, now: float | None = None, link_down: bool = False) -> None:
+        # One render cadence for the existing bars and all board instruments.
         now = time.monotonic() if now is None else now
         stale = link_down or (self.received_at is not None and now - self.received_at >= self.cfg.stale_after_s)
-        prefix = "DEMO · simulated T1 · " if self.demo else "T1 telemetry · "
-        self.quality.setText(prefix + ("Waiting for valid data" if self.received_at is None else
-                                      "STALE · holding last valid values" if stale else
-                                      "Receiving · ESP timing; delivery age unknown" if self.wireless else "Live"))
+        if self.wireless and self.context.get('queue_age_ms', 0) >= 1500:
+            stale = True
+        prefix = "DEMO · " if self.demo else ""
+        self.quality.setText(prefix + ("Waiting for data" if self.received_at is None else
+                                      "STALE" if stale else "LIVE · WI-FI" if self.wireless else "LIVE"))
+        self.quality.setToolTip("ESP timing; delivery age unknown. The ESP reports its own queue age. "
+                               "Hover or click a gauge/light for details; arrow keys + Enter work too.")
         self.bars.stale = stale
-        for box in self.boxes.values():
-            box.setEnabled(not stale)
+        self.monitor.set_frame(self.sample, self.pending_values,
+                               self.received_at is not None and not stale, self.context, now)
         self.bars.update()
+        self.monitor.update()

@@ -9,7 +9,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from serial.tools import list_ports
 
 import setup_backend as backend
-from setup_state import CalibrationProgress, board_state, source_text, GREY, GREEN, AMBER, RED
+from setup_state import CalibrationProgress, source_text
 from setup_wifi import interfaces, join_wifi, restore_wifi
 
 
@@ -32,52 +32,12 @@ class Job(QtCore.QThread):
         except Exception as exc:self.failed.emit(str(exc))
 
 
-class BoardMap(QtWidgets.QWidget):
-    """Labelled RM8708A underside, connector markers match the source photograph."""
-    def __init__(self):
-        super().__init__();self.setMinimumSize(350,280)
-        pix=QtGui.QPixmap(str(backend.resource('assets/board-pinout.png')))
-        self.pix=pix.copy(0,630,944,639)
-        self.buttons={}
-        self.locations={'cap':(.108,.13),'load':(.10,.285),'bus':(.10,.445),
-                        'uart':(.10,.575),'can':(.105,.81),'usb':(.25,.95),'esp':(.64,.95)}
-        for key in self.locations:
-            b=QtWidgets.QPushButton('●',self);b.setFixedSize(30,30)
-            b.setAccessibleName(key+' connector status');b.clicked.connect(lambda _,k=key:self.details(k))
-            self.buttons[key]=b
-        self.states={};self.confirmed=False
-
-    def details(self,key):
-        state=self.states.get(key,(GREY,'Unknown','Choose the matching board revision first.'))
-        QtWidgets.QMessageBox.information(self,key.upper(),state[1]+'\n\n'+state[2])
-
-    def set_states(self,states,confirmed):
-        self.states=states;self.confirmed=confirmed
-        for key,b in self.buttons.items():
-            color,text,detail=states.get(key,(GREY,'Unknown',''))
-            if not confirmed:color=GREY;text='Select the matching board revision';detail='Photograph is the labelled underside, not a front-side wiring guide.'
-            b.setStyleSheet(f'QPushButton{{color:white;background:{color};border:2px solid white;border-radius:15px;font-size:18px;}} QPushButton:focus{{border:3px solid #38bdf8;}}')
-            b.setToolTip(key.upper()+': '+text+'\n'+detail)
-
-    def resizeEvent(self,event):
-        super().resizeEvent(event);r=self.image_rect()
-        for key,(x,y) in self.locations.items():self.buttons[key].move(round(r.x()+x*r.width()-15),round(r.y()+y*r.height()-15))
-
-    def image_rect(self):
-        size=self.pix.size().scaled(self.size(),QtCore.Qt.AspectRatioMode.KeepAspectRatio)
-        return QtCore.QRect((self.width()-size.width())//2,(self.height()-size.height())//2,size.width(),size.height())
-
-    def paintEvent(self,event):
-        p=QtGui.QPainter(self);p.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
-        p.drawPixmap(self.image_rect(),self.pix)
-
-
 class SetupPage(QtWidgets.QWidget):
     def __init__(self,dashboard,calibration):
         super().__init__();self.dashboard=dashboard;self.calibration=calibration
         self.root=backend.data_root();self.bundle=backend.load_bundle()
         self.job=None;self.images={};self.inspected=None;self.transaction=None;self.last_transaction=None;self.programmed={};self.transactions=[]
-        self.sample=None;self.sample_at=None;self.bridge=None;self.bridge_at=None
+        self.sample=None;self.sample_at=None;self.bridge=None;self.bridge_at=None;self.usb_ports=()
         self.progress=CalibrationProgress();self.wifi_state=None;self.pairing=None
         recovery=self.root/'wifi-recovery.json'
         if recovery.exists():
@@ -174,13 +134,10 @@ class SetupPage(QtWidgets.QWidget):
 
     def build_board(self):
         v=self.stage_bodies[3]
-        self.revision=QtWidgets.QComboBox();self.revision.addItems(['Choose board revision for physical hotspots','RM8708A — labelled underside, view from back']);v.addWidget(self.revision)
-        self.source_label=label();self.source_label.setStyleSheet('font-size:16px;font-weight:600');v.addWidget(self.source_label)
-        row=QtWidgets.QHBoxLayout();v.addLayout(row,1);self.map=BoardMap();row.addWidget(self.map,1)
-        cards=QtWidgets.QVBoxLayout();row.addLayout(cards,1);self.port_labels={}
-        for key,title in [('cap','Capacitor XT30'),('bus','Bus XT30'),('load','Load XT30'),('can','CAN'),('uart','External command UART'),('usb','STM32 USB'),('esp','ESP debug UART / Wi-Fi')]:
-            w=label(title+' — unknown');w.setMinimumHeight(44);cards.addWidget(w);self.port_labels[key]=(title,w)
-        v.addWidget(label('Hover or click a marker; keyboard Tab + Enter also opens details. Voltages/currents describe measured conditions, not polarity or mechanical insertion. Grey means unknown/stale. Debug UART on the connector labelled I2C is distinct from the command UART.'))
+        v.addWidget(label('Live board checks are now in HUD: capacitor and bus voltage, load power, CAN/UART, USB/Wi-Fi, switching and protection lights.'))
+        self.button(v,'Open live board HUD',lambda:self.dashboard.tabs.setCurrentWidget(self.dashboard.hud_page))
+        v.addWidget(label('Hover or click an instrument for measurements and status details. Grey means unknown or stale. Use the shared toolbar above to connect.'))
+        v.addStretch()
 
     def build_calibrate(self):
         v=self.stage_bodies[4]
@@ -416,21 +373,9 @@ class SetupPage(QtWidgets.QWidget):
         self.program_button.setEnabled(self.job is None and bool(self.inspected))
         pending=self.wifi_state is not None or (self.root/'wifi-recovery.json').exists()
         self.restore_button.setEnabled(pending)
-        source=source_text(s,fresh);self.source_label.setText(source)
-        states=board_state(s,fresh)
-        enumerated=[p.device for p in list_ports.comports() if getattr(p,'vid',None)==0x0483 and getattr(p,'pid',None)==0x5740]
-        usb_open=self.dashboard.serial_connected
-        states['usb']=(GREEN if usb_open and fresh else AMBER if enumerated else GREY,
-                       'COM open + fresh telemetry' if usb_open and fresh else 'Enumerated: '+', '.join(enumerated) if enumerated else 'Not enumerated',
-                       'USB enumeration, this app owning COM, and fresh STM32 data are separate checks.')
+        source=source_text(s,fresh)
+        self.usb_ports=tuple(p.device for p in list_ports.comports() if getattr(p,'vid',None)==0x0483 and getattr(p,'pid',None)==0x5740)
         bridge_fresh=self.bridge_at is not None and time.monotonic()-self.bridge_at<10
-        wireless=self.dashboard.using_tcp() and self.dashboard.tcp_link_up and fresh
-        states['esp']=(GREEN if wireless and bridge_fresh else AMBER if bridge_fresh or wireless else GREY,
-                       'Bridge + fresh STM32 stream' if wireless and bridge_fresh else 'STM32 stream; check bridge identity' if wireless else 'Bridge responds; STM32 stream unproven' if bridge_fresh else 'Bridge status not checked / stale',
-                       'One-way debug UART. ESP Wi-Fi alive is separate from STM32 boot/telemetry. HTTP status is a point-in-time check.')
-        self.map.set_states(states,self.revision.currentIndex()==1)
-        for key,(title,w) in self.port_labels.items():
-            color,text,detail=states[key];w.setText(title+'\n'+text);w.setStyleSheet(f'color:{color};border-left:4px solid {color};padding:4px 8px;');w.setToolTip(detail)
         self.connection_label.setText(source+'\n'+('Fresh telemetry; raw ingress recording is active.' if fresh and self.dashboard.lab.recorder.active else 'Waiting for fresh telemetry. Use the shared Connect control above.'))
         match=bool(fresh and d_fresh and d['build_tag']==stm['d1_build_tag'])
         known_uid=self.programmed.get('stm32',{}).get('identity',{}).get('uid')

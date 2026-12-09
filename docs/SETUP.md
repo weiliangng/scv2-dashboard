@@ -24,9 +24,9 @@ hardware qualification and diagnostic limitations.
    leaving Internet Wi-Fi. Manual connection works when Windows denies location
    access or uses localized netsh output. **Check bridge status** is a snapshot;
    repeat it when it ages. Pairing explicitly records bridge ID → STM32 UID.
-4. **Check board:** choose the matching RM8708A revision for physical markers.
-   The image is the **labelled underside, viewed from back**. Hover/click or
-   keyboard Tab/Enter for details. Fresh UART power+energy still has priority
+4. **Check board:** open the shared **HUD** board instruments. The image is the
+   supplied **top view**. Hover/click a gauge, connector or status light for
+   details; keyboard arrows + Enter also work. Fresh UART power+energy still has priority
    over CAN; Setup displays the firmware's decision. CAN link evidence without
    power/energy packets is amber. Missing telemetry makes measured ports grey.
 5. **Calibrate:** the existing calibration page lives here, without a duplicate

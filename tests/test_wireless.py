@@ -93,7 +93,7 @@ class WirelessUiTests(unittest.TestCase):
             self.assertAlmostEqual(value, i * .01)
         self.assertEqual(window.data_rate.text(), "ESP: 100.0 Hz")
         self.assertEqual(len(window.hud_page.averager.samples), 20)
-        self.assertIn("delivery age unknown", window.hud_page.quality.text())
+        self.assertIn("delivery age unknown", window.hud_page.quality.toolTip())
         self.assertFalse(window.command_input.isEnabled())
         self.assertFalse(window.auto_telemetry.isEnabled())
         # Rendering accumulated data never makes its watchdog receipt time newer.

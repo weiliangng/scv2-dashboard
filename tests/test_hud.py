@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from PySide6 import QtGui, QtWidgets
 from hud import HudAverager, HudPage, bar_geometry, hud_values
 from hud_config import HUD_CONFIG, HudConfig
+from setup_state import transport_states,GREY,GREEN,AMBER,RED
+from unittest.mock import patch
 from scv2_dashboard import Dashboard, FIELDS, demo_sample
 
 
@@ -120,8 +122,8 @@ class HudUiTests(unittest.TestCase):
         self.assertEqual(page.bars.values.current_a, -2.5)
         page.reset()
         page.set_sample(sample(io_mA=0, swen_out=1))
-        self.assertEqual(page.current.text(), "Output 0.00 A")
-        self.assertIn("ON", page.boxes["control"].text())
+        self.assertEqual(page.bars.values.current_a, 0)
+        self.assertEqual(page.monitor.lights['swen'][1],'ON')
         page.resize(750, 1100)
         page.show()
         self.app.processEvents()
@@ -133,7 +135,7 @@ class HudUiTests(unittest.TestCase):
             self.assertEqual(page.horizontalScrollBar().maximum(), 0)
         page.reset()
         self.assertIsNone(page.bars.values)
-        self.assertEqual(page.boxes["load"].text(), "—")
+        self.assertIsNone(page.monitor.dials['load'].value)
         page.close()
 
     def test_dashboard_stream_integration(self):
@@ -151,10 +153,10 @@ class HudUiTests(unittest.TestCase):
         window.events.put(("packet", line[100:]))
         window.poll_events()
         self.assertEqual(window.hud_page.bars.values.potential_w, -160)
-        self.assertEqual(window.hud_page.energy.text(), "1,660 J · 100.0%")
-        self.assertEqual(window.hud_page.voltage.text(), "26.30 V")
-        self.assertEqual(window.hud_page.current.text(), "Output 2.50 A ←")
-        self.assertEqual(window.hud_page.potential.text(), "-160.0 W ←   |   Load 240.0 W")
+        self.assertAlmostEqual(window.hud_page.bars.values.energy_j,1660.056)
+        self.assertEqual(window.hud_page.monitor.dials['cap'].value,26.3)
+        self.assertEqual(window.hud_page.bars.values.current_a,-2.5)
+        self.assertEqual(window.hud_page.bars.values.load_w,240)
         window.tabs.setCurrentWidget(window.graphs_page)
         window.refresh_graphs(force=True)
         self.assertEqual(len(window.graph_curves), 6)
@@ -183,6 +185,45 @@ class HudUiTests(unittest.TestCase):
         self.app.processEvents()
         self.assertFalse(window.grab().isNull())
         window.close()
+
+    def test_instruments_follow_bar_cadence_without_per_sample_draws_or_timer(self):
+        page=HudPage()
+        with patch.object(page.monitor,'update') as instruments,patch.object(page.bars,'update') as bars:
+            for i in range(20):page.accumulate_sample(sample(seq=i))
+            instruments.assert_not_called();bars.assert_not_called()
+            page.set_sample(sample(),already_accumulated=True)
+            self.assertEqual(instruments.call_count,bars.call_count)
+            self.assertEqual(instruments.call_count,1)
+            page.refresh_quality()
+            self.assertEqual(instruments.call_count,bars.call_count)
+        from PySide6 import QtCore
+        self.assertFalse(page.findChildren(QtCore.QTimer))
+        self.assertFalse(page.findChildren(QtWidgets.QLineEdit))
+        page.close()
+
+    def test_packet_hold_protection_and_stale_lights(self):
+        page=HudPage()
+        s=sample(decision=4,feedback=3,can_link=1,can_e_fresh=0,held_budget_mW=70000,learn_flags=0)
+        page.set_sample(s)
+        self.assertEqual(page.monitor.states['can'][0],AMBER)
+        self.assertEqual(page.monitor.budget,'65 W')
+        self.assertIn('HELD',page.monitor.source)
+        page.set_sample(s|{'fault_bits':2,'fault_latched':1,'swen_out':0})
+        self.assertEqual(page.monitor.states['cap'][0],RED)
+        self.assertEqual(page.monitor.lights['fault'][2],RED)
+        page.refresh_quality(page.received_at+2)
+        self.assertTrue(all(d.value is None for d in page.monitor.dials.values()))
+        self.assertEqual(page.monitor.states['can'][0],GREY)
+        self.assertEqual(page.monitor.lights['swen'][2],GREY)
+        page.set_transport_context({'queue_age_ms':1600});page.wireless=True
+        page.set_sample(s);self.assertTrue(page.bars.stale)
+        page.close()
+
+    def test_bridge_identity_remains_valid_with_fresh_same_boot_stream(self):
+        context=dict(using_tcp=True,tcp_up=True,bridge={'boot_id':7},bridge_at=1,stream_boot_id=7)
+        self.assertEqual(transport_states(context,True,100)['esp'][0],GREEN)
+        self.assertEqual(transport_states(context|{'stream_boot_id':8},True,100)['esp'][0],AMBER)
+        self.assertEqual(transport_states(context,False,100)['esp'][0],GREY)
 
 if __name__ == "__main__":
     unittest.main()

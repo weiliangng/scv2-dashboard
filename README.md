@@ -63,14 +63,15 @@ Options preselect the UI controls; they do not automatically connect.
 
 The HUD tab combines a yellow voltage-derived capacitor-energy bar with a
 green/red potential-power overlay, plus an independent measured output-current
-strip. Read-only textboxes show CAN/UART referee inputs, their freshness, and
-the quantities/status flags represented by CAN 0x077. See [docs/HUD.md](docs/HUD.md)
+strip. The supplied board render, voltage/load gauges and link/protection
+lights replace the lower information forms. Hover or click for details. All
+instruments share the energy bar's refresh cadence. See [docs/HUD.md](docs/HUD.md)
 for the firmware-derived scales and the T1 versus CAN load-power distinction.
 
 The screenshot below uses the built-in demo telemetry; no controller is
 connected.
 
-![HUD tab showing capacitor energy, potential power, measured output current, and referee inputs](docs/images/hud-demo.png)
+![HUD with unchanged energy/current bars, board render, gauges and check lights](docs/images/hud-demo.png)
 
 ## Live graphs
 
@@ -152,8 +153,9 @@ firmware commands are reused; no firmware update is needed.
 - Legacy ESP UDP: select **UDP listener**, port `14551`, for old raw-stream
   firmware. This mode is not timestamped or retransmitted.
 
-The TCP HUD says **Receiving**, not that buffered data is current. Without clock
-synchronization, absolute delivery age is unknown. PC time is used only for
+The TCP HUD's live indicator describes reception, with unknown absolute delivery
+age stated in its tooltip. Without clock synchronization, absolute delivery age
+is unknown. PC time is used only for
 wireless connection/receipt timeouts, never to construct the wireless graph.
 Hover over **ESP: â€¦ Hz** for the bridge queue age and drop/error counter.
 

@@ -5,6 +5,23 @@ no commands. Yellow is estimated usable capacitor energy; the overlay is
 potential charging (green, right) or discharging (red, left). The independent
 lower bar shows measured converter output current, positive when charging.
 
+The board monitor lives here, with the supplied top-view render, capacitor/bus/
+load dials, CAN/UART/USB/Wi-Fi check lights, selected-source/budget badge, and
+switching/PI/learning/burst/protection lights. Setup's Check board step links
+here rather than maintaining another board diagram. Detailed descriptions are
+available by hover/click or keyboard arrows + Enter. The previous information
+forms and explanatory lines below the bars are removed; Values/Status and Board
+calibration retain their detailed telemetry views.
+The HUD omits the standalone energy/power/current readouts and gauge sublabels;
+their values remain available through the instruments' hover details.
+
+All instruments refresh on the existing energy-bar UI cadence. Every incoming
+sample still contributes to the existing 20-sample HUD average and raw logger;
+no extra timer or per-sample painting is added. The board image is scaled only
+when its display dimensions or device pixel ratio change. USB enumeration is
+cached by Setup, and HTTP checks remain explicit; painting performs no hardware,
+network, file or calibration operations.
+
 ## Sources and scales
 
 `src/hud_config.py` centralizes HUD scales, colours and geometry. Defaults follow
@@ -21,8 +38,9 @@ SCV2 `Core/Inc/app_constants.h` and `knowledge-base/legacy-website.md`:
 
 The energy scale stays fixed at the nominal window; the runtime charge ceiling
 (`vcap_max_mV`) is shown separately, including firmware derates. Raw voltage and
-current remain visible outside the display range. Over-range bars saturate and
-show a diagnostic. Space on both sides preserves the power overlay at 0/100%.
+current remain visible outside the display range. Over-range bars saturate;
+measurements remain numerically visible in gauges/tooltips. Space on both sides preserves
+the power overlay at 0/100%.
 
 The HUD applies a 20-sample boxcar average to capacitor voltage, calculated
 chassis load, and measured output current. At T1's nominal 100 Hz cadence this
@@ -43,9 +61,10 @@ potential as unavailable. Safety/SWEN inhibition does not erase potential power;
 actual flow remains independently visible on the current bar.
 
 The burst controller can change `pset_W`, so it is not the referee budget.
-CAN and UART power/energy inputs are shown separately with validity/freshness,
-including disabled CAN energy (777). Zero measured current says no measured
-flow; the separate SWEN textbox indicates whether switching is off.
+CAN/UART check lights show packet freshness and the firmware-selected source;
+the detailed raw input values remain in Values/Status. Zero measured current
+says no measured flow; the SWITCHING light separately shows SWEN. Hover details
+explain that firmware forces reported output current to zero while SWEN is off.
 
 ## Relationship to CAN 0x077
 
@@ -63,12 +82,15 @@ The dashboard reads T1 over USB/UART/UDP, not raw CAN. The firmware's
 CAN load uses the firmware's averaged `g_latest.p_chassis`, with unsigned
 clamping and 0.1 W quantization. T1 has no averaged-load field: the HUD's signed
 instantaneous product is an approximation, not a byte-exact CAN reconstruction.
-The status textbox is explicitly labelled as reconstructed from T1; it is not
-a captured CAN frame. Power_limit and energy_buffer are incoming command data,
+No captured CAN status byte is invented. Power_limit and energy_buffer are incoming command data,
 not additional fields in 0x077. T1's positional schema is unchanged.
 
 After one second without a valid T1 update, the HUD holds the last readings,
-marks them STALE and mutes the bars/textboxes. Malformed records and unrelated
+marks them STALE and mutes the bars. Board analogue dials become unavailable
+and remote link/control lights become unknown. Local USB enumeration and recent
+bridge reachability can remain separately indicated. A fresh W1 stream with the
+same boot ID preserves the previously checked bridge identity without repeatedly
+requesting HTTP. Malformed records and unrelated
 CLI output do not refresh it. A new connection clears the HUD.
 
 ## Verification

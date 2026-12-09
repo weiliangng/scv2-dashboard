@@ -1155,6 +1155,7 @@ class Dashboard(QtWidgets.QMainWindow):
             self.consume_sample(latest_sample, record_history=False, hud_already_accumulated=True)
         self.update_packet_status()
         self.update_data_rate()
+        self.hud_page.set_transport_context(self.hud_context())
         self.hud_page.refresh_quality(link_down=not self.args.demo and self.using_tcp() and not self.tcp_link_up)
 
     def consume_packet(self, raw: bytes, sender: tuple[str, int] | None,
@@ -1273,6 +1274,13 @@ class Dashboard(QtWidgets.QMainWindow):
         else:
             self.data_rate.setToolTip("")
 
+    def hud_context(self):
+        return dict(usb_ports=self.setup.usb_ports, serial_open=self.serial_connected,
+                    using_tcp=self.using_tcp(), tcp_up=self.tcp_link_up,
+                    queue_age_ms=self.wireless_timeline.queue_age_ms,
+                    stream_boot_id=self.wireless_timeline.boot_id,
+                    bridge=self.setup.bridge, bridge_at=self.setup.bridge_at)
+
     def consume_sample(self, sample: dict[str, int], record_history: bool = True,
                        hud_already_accumulated: bool = False) -> None:
         if record_history:
@@ -1281,6 +1289,7 @@ class Dashboard(QtWidgets.QMainWindow):
         self.last_sample = sample
         if self.setup.sample is not sample:self.setup.observe_sample(sample,time.monotonic())
         self.adaptive.set_sample(sample)
+        self.hud_page.set_transport_context(self.hud_context())
         self.hud_page.set_sample(sample, already_accumulated=hud_already_accumulated)
         for name, card in self.numeric_cards.items():
             if name == "cap_energy_mJ":

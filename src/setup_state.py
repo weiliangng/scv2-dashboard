@@ -5,13 +5,35 @@ import time
 GREY='#64748b';GREEN='#15803d';RED='#b91c1c';AMBER='#b45309';BLUE='#0369a1'
 
 
+def transport_states(context, fresh, now):
+    """Use cached enumeration/HTTP evidence; no OS or network I/O on the HUD cadence."""
+    ports=context.get('usb_ports',())
+    opened=context.get('serial_open',False)
+    usb=(GREEN if opened and fresh else AMBER if ports or opened else GREY,
+         'COM open + fresh telemetry' if opened and fresh else 'COM open; telemetry stale' if opened else
+         'Enumerated: '+', '.join(ports) if ports else 'Not enumerated',
+         'USB enumeration, COM ownership and fresh STM32 data are separate checks.')
+    bridge=context.get('bridge')
+    at=context.get('bridge_at')
+    http_fresh=bridge is not None and at is not None and now-at<10
+    wireless=context.get('using_tcp',False) and context.get('tcp_up',False) and fresh
+    same_boot=bool(wireless and bridge and bridge.get('boot_id')==context.get('stream_boot_id'))
+    proven=http_fresh or same_boot
+    esp=(GREEN if wireless and proven else AMBER if proven or wireless else GREY,
+         'Bridge + fresh STM32 stream' if wireless and proven else 'STM32 stream; bridge identity unchecked' if wireless else
+         'Bridge responds; STM32 stream unproven' if http_fresh else 'Bridge not checked / stale',
+         'ESP debug UART is receive-only. A fresh W1 stream proves the bridge is reachable; '
+         'HTTP counters are a point-in-time snapshot. No physical Wi-Fi association is inferred from USB.')
+    return {'usb':usb,'esp':esp}
+
+
 def board_state(s, fresh):
     names=('cap','bus','load','can','uart')
     if not s or not fresh:return {n:(GREY,'Unknown / stale telemetry','Reconnect to see measured state; a transport outage does not prove a connector failed.') for n in names}
     cap=s['vc_mV']/1000;bus=s['vb_mV']/1000;limit=s['vcap_max_mV']/1000
     power=s['vb_mV']*s['il_mA']/1e6
     ratio=max(0,min(1,cap/max(.1,limit)))
-    cap_color=RED if cap>=30 else AMBER if cap>limit else f'#{round(210*(1-ratio)+21*ratio):02x}{round(165*(1-ratio)+128*ratio):02x}2b'
+    cap_color=RED if cap>=30 or s['fault_bits']&2 else AMBER if cap>limit else f'#{round(210*(1-ratio)+21*ratio):02x}{round(165*(1-ratio)+128*ratio):02x}2b'
     bus_bad=bool(s['uvlo'] or s['fault_bits']&1 or bus>=30)
     # Bus OVP is a firmware fault bit. Voltage is also shown without assuming cable insertion.
     ratio=max(0,min(1,power/300));load_color=BLUE if power<0 else f'#{round(21+164*ratio):02x}{round(128-100*ratio):02x}2b'

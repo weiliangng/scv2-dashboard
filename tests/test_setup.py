@@ -189,8 +189,8 @@ class SetupUiTests(unittest.TestCase):
                 page=w.setup
                 self.assertEqual(w.tabs.tabText(0),'Setup');self.assertEqual(w.tabs.indexOf(w.adaptive),-1)
                 self.assertFalse(page.program_button.isEnabled());self.assertFalse(page.bus_off.isChecked())
-                w.consume_sample(sample());page.refresh();self.assertIn('24.00 V',page.port_labels['bus'][1].text())
-                page.sample_at=time.monotonic()-4;page.refresh();self.assertIn('stale',page.port_labels['bus'][1].text())
+                w.consume_sample(sample());page.refresh();self.assertEqual(w.hud_page.monitor.dials['bus'].value,24)
+                w.hud_page.refresh_quality(w.hud_page.received_at+4);self.assertIsNone(w.hud_page.monitor.dials['bus'].value)
                 self.assertFalse(w.adaptive.reset.isEnabled())
                 self.assertIsNone(page.job)
             finally:w.close();self.app.processEvents()
