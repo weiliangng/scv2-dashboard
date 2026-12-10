@@ -79,7 +79,7 @@ FIELDS = (
     Field("can_tx_enqueue_fail", "CAN TX enqueue failures"),
 )
 T2_FIELDS = FIELDS + tuple(Field(name,name.replace("_"," ")) for name in telemetry_extension_fields())
-FIELD_BY_NAME = {field.name: field for field in FIELDS}
+FIELD_BY_NAME = {field.name: field for field in T2_FIELDS}
 
 VALIDITY_FIELD = {
     "can_p": "can_p_valid", "can_e": "can_e_valid", "uart_p": "uart_p_valid",
@@ -811,6 +811,7 @@ class Dashboard(QtWidgets.QMainWindow):
         layout.addWidget(self._card_grid("Control and safety", ["mode_req", "decision", "swen_req", "safe", "uvlo", "fault_latched", "fault_bits", "cap_unhealthy"]), 3, 1)
         layout.addWidget(self._card_grid("CAN", ["can_bus", "can_p_valid", "can_p_fresh", "can_e_valid", "can_e_fresh", "can_e_disabled", "can_swen", "can_swen_valid", "can_swen_fresh"]), 4, 0)
         layout.addWidget(self._card_grid("UART and manual", ["uart_p_valid", "uart_p_fresh", "uart_e_valid", "uart_e_fresh", "uart_swen_req", "man_p_valid", "man_swen", "man_swen_valid", "btn_swen", "btn_swen_valid"]), 4, 1)
+        layout.addWidget(self._value_grid("Learned constants", ["gain_p_ppm", "gain_n_ppm", "offset_p_uA", "offset_n_uA"]), 5, 0, 1, 2)
         scroll.setWidget(page)
         return scroll
 
@@ -1297,6 +1298,9 @@ class Dashboard(QtWidgets.QMainWindow):
             if name in VALIDITY_FIELD:
                 text, state = status_text_and_state(name, sample)
                 card.set_state(text, state)
+                continue
+            if name not in sample:
+                card.set_state("—", "grey")
                 continue
             field = FIELD_BY_NAME[name]
             suffix = f" {field.unit}" if field.unit else ""
