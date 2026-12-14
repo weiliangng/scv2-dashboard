@@ -723,7 +723,7 @@ class Dashboard(QtWidgets.QMainWindow):
         self.graphs_page = self._graphs_page()
         self.lab = TestLab(self)
         self.board_calibration=BoardCalibrationController(self)
-        self.adaptive=AdaptivePage(self.save_learned_checkpoint,lambda:self.live_plots.isChecked(),self.board_calibration.start)
+        self.adaptive=AdaptivePage(self.save_learned_checkpoint,lambda:self.live_plots.isChecked(),self.board_calibration.start,self.toggle_pi)
         self.setup=SetupPage(self,self.adaptive)
         self.tabs.addTab(self.hud_page, "HUD")
         self.tabs.addTab(self.setup, "Setup")
@@ -965,6 +965,14 @@ class Dashboard(QtWidgets.QMainWindow):
         self.command_hint.setText(f"Running: {command}")
         self.reader.submit_command(command)
         self.update_transport_controls()
+
+    def toggle_pi(self):
+        if (not self.usb_calibration_available() or self.cli_busy or self.board_calibration.busy
+                or not self.adaptive.sample_fresh() or not self.adaptive.sample.get('learn_flags',0)&256):
+            return
+        enabled=bool(self.adaptive.sample['learn_flags']&512)
+        self.command_input.setText('learn pi '+('off' if enabled else 'on'))
+        self.send_command()
 
     def usb_calibration_available(self):
         setup_busy=hasattr(self,'setup') and self.setup.job is not None

@@ -7,7 +7,7 @@ from readonly_diagnostics import evidence_text
 
 
 class AdaptivePage(QtWidgets.QWidget):
-    def __init__(self,save_callback,live_plot_enabled=lambda:True,operation_callback=None):
+    def __init__(self,save_callback,live_plot_enabled=lambda:True,operation_callback=None,pi_callback=None):
         super().__init__()
         self.live_plot_enabled=live_plot_enabled
         layout=QtWidgets.QVBoxLayout(self)
@@ -27,6 +27,11 @@ class AdaptivePage(QtWidgets.QWidget):
         layout.addWidget(self.evidence)
         self.clear_diagnostics()
         bar=QtWidgets.QHBoxLayout()
+        self.pi_button=QtWidgets.QPushButton('PI: not reported')
+        self.pi_button.setToolTip('Toggle board PI correction. Learning stays active; integral resets. Defaults on after board reset.')
+        self.pi_button.setEnabled(False)
+        if pi_callback is not None:self.pi_button.clicked.connect(pi_callback)
+        bar.addWidget(self.pi_button)
         self.calibration_menu=QtWidgets.QToolButton();self.calibration_menu.setText('Calibration...')
         self.calibration_menu.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         menu=QtWidgets.QMenu(self.calibration_menu)
@@ -81,6 +86,10 @@ class AdaptivePage(QtWidgets.QWidget):
 
     def _update_actions(self):
         enabled=self.command_enabled and self.sample_fresh() and not self.busy
+        supported=self.sample_fresh() and bool(self.sample.get('learn_flags',0)&256)
+        pi_on=bool(self.sample.get('learn_flags',0)&512)
+        self.pi_button.setText(('PI ON — turn off' if pi_on else 'PI OFF — turn on') if supported else 'PI: not reported')
+        self.pi_button.setEnabled(enabled and supported)
         self.calibration_menu.setEnabled(enabled)
         self.save.setEnabled(enabled);self.save_local.setEnabled(enabled)
         changing=enabled and bool(self.sample.get('uvlo')) and not self.sample.get('swen_out')
@@ -117,7 +126,7 @@ class AdaptivePage(QtWidgets.QWidget):
         algorithm=('Legacy','PI','Adaptive')[min(2,s['algo'])]
         age='never received' if s['cmd_age_ms']==0xffffffff else f"{s['cmd_age_ms']} ms old"
         self.summary.setText(f"{algorithm}; {names[phase] if phase<len(names) else phase}. CAN command {age}. "
-            f"Learning {'armed' if flags&1 else 'held'}; PI {'active' if flags&64 else 'held'}; "
+            f"Learning {'armed' if flags&1 else 'held'}; PI {'OFF' if flags&256 and not flags&512 else 'active' if flags&64 else 'held'}; "
             f"SWEN {'ON' if s['swen_out'] else 'OFF'}. Data are reported by the board.")
         self.observe_sample(s)
 

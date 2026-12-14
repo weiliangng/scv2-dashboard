@@ -200,3 +200,16 @@ observation stream. T2 does not expose all cumulative regressors, acceptance
 weights or timing assumptions needed to reproduce each MCU learning update.
 `session.json` labels simulator/source provenance separately from the board's
 firmware identity, which T1/T2 currently do not report.
+
+## Runtime PI switch
+
+`learn pi on|off` queues a control-task-owned transition; `learn pi` reports
+the applied state. Default is on after reset; the setting is not persisted.
+Off suppresses proportional/integral correction and PI calibration compensation;
+learning and feedforward remain independent. Existing burst control, safety gates
+and the fixed missing-feedback budget reduction remain unchanged.
+Transitions clear trim/integral. Re-enable starts with zero integral.
+T2 field order and rates are unchanged. `learn_flags` bit 8 advertises switch
+support; bit 9 reports applied PI enabled state. Bit 6 still means currently
+active, and is clear when disabled. Older firmware lacks bit 8; dashboard
+control is unavailable. The dashboard waits for telemetry to show applied state.
