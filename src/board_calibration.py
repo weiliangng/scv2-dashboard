@@ -31,6 +31,11 @@ def validate_map(values):
 def parse_status(text):
     if 'err:' in text.lower():
         raise ValueError(text.strip())
+    local=re.search(r'Local-only mode/feedback/flags/checkpoint: (\d+)/(\d+)/0x([\da-fA-F]+)/(\d+)',text)
+    if local:
+        mask=re.search(r'Local lock mask: (\d+)',text)
+        if not mask:raise ValueError('Incomplete local-only status')
+        return dict(local_only=True,flags=int(local[3],16),generation=int(local[4]),lock_mask=int(mask[1]),version=0,counts=(0,0,0,0))
     header = re.search(r'checkpoint: (\d+)/(\d+)/0x([\da-fA-F]+)/(\d+)/(\d+)', text)
     counts = re.search(r'Windows charge/discharge/accepted/rejected: (\d+)/(\d+)/(\d+)/(\d+)', text)
     if not header or not counts:
@@ -51,6 +56,7 @@ def parse_status(text):
 
 def seed_for(status):
     m, c = status['map'], status['coefficients']
+    if status.get('flags',0)&1024: return [c[name] for name in COEFFICIENTS]
     return [c['A_INP'] + c['B_INP'] * m['offset_charge_A'],
             c['B_INP'] * m['gain_charge'],
             c['A_INN'] + c['B_INN'] * m['offset_discharge_A'],
@@ -58,10 +64,12 @@ def seed_for(status):
 
 
 def document(status, board_serial):
+    if status.get('local_only'):raise ValueError('Referee maps removed; use the local-model board checkpoint.')
     return {'format': FORMAT, 'created_utc': datetime.now(timezone.utc).isoformat(),
             'board_usb_serial': board_serial, 'map': status['map'],
+            'power_model_revision': 3 if status.get('flags',0)&1024 else 2,
             'base_dac_seed': seed_for(status),
-            'contents': 'Learned map only. Loading starts fresh learning history.',
+            'contents': ('Referee power correction only; local knees/weights stay on the board. Loading starts fresh referee history.' if status.get('flags',0)&1024 else 'Learned map only. Loading starts fresh learning history.'),
             'source_checkpoint': status['generation'], 'source_counts': list(status['counts'])}
 
 
@@ -70,6 +78,8 @@ def validate_document(data, board_serial, status=None):
         raise ValueError('This is not an SCV2 board calibration map file.')
     if not board_serial or data.get('board_usb_serial') != board_serial:
         raise ValueError('This calibration file belongs to a different USB board.')
+    if status is not None and data.get('power_model_revision',2)!=(3 if status.get('flags',0)&1024 else 2):
+        raise ValueError('Calibration model differs: nominal DAC and measured capacitor power corrections cannot be interchanged.')
     values = validate_map(data.get('map'))
     seed = data.get('base_dac_seed')
     if not isinstance(seed, list) or len(seed) != 4 or any(
@@ -138,6 +148,8 @@ class BoardCalibrationController(QtCore.QObject):
             return
         try:
             self._guard(kind in ('reset', 'load'))
+            if self.owner.adaptive.sample.get('power_model_revision')==4 and kind in ('load','export'):
+                raise ValueError('Referee map import/export is unavailable on local-only firmware.')
             board_serial = self._serial()
             data = None
             if kind == 'export':
@@ -191,7 +203,10 @@ class BoardCalibrationController(QtCore.QObject):
                 status = parse_status(response)
                 if status['flags'] & 16:
                     raise ValueError('A calibration change is already pending. Wait and retry.')
-                if p['kind'] == 'export':
+                if status.get('local_only') and p['kind']=='reset':
+                    p.update(stage='local_reset_ack',local_only=True)
+                    self._send('learn reset')
+                elif p['kind'] == 'export':
                     write_document(p['path'], document(status, p['serial']))
                     self._finish(f'Saved calibration map to {p["path"]}. Learning history is not included.')
                 elif p['kind'] == 'checkpoint':
@@ -206,6 +221,17 @@ class BoardCalibrationController(QtCore.QObject):
                     write_document(backup, document(status, p['serial']))
                     p.update(stage='set_ack', values=values, old_version=status['version'], backup=str(backup))
                     self._send('learn set '+' '.join(f'{values[name]:.9g}' for name in PARAMETERS))
+            elif p['stage']=='local_reset_ack':
+                if 'ok:' not in response:raise ValueError('Board did not acknowledge local reset')
+                p.update(stage='local_reset_wait',ram_changed=True)
+                self._send('learn status')
+            elif p['stage']=='local_reset_wait':
+                status=parse_status(response)
+                if not status.get('local_only'):raise ValueError('Firmware changed during reset')
+                if status['flags']&16 or status['lock_mask']:self._wait()
+                else:
+                    p.update(stage='save_ack',baseline=status['generation'])
+                    self._send('learn save')
             elif p['stage'] == 'set_ack':
                 if 'ok:' not in response:
                     raise ValueError('Board did not acknowledge the calibration change.')
@@ -228,7 +254,7 @@ class BoardCalibrationController(QtCore.QObject):
                 status = parse_status(response)
                 if status['flags'] & 32:
                     raise ValueError('The board reported a flash save failure.')
-                if p['kind'] in ('reset', 'load') and (not self._map_matches(status) or any(status['counts'])):
+                if p['kind'] in ('reset', 'load') and ((status.get('local_only') and (status['flags']&16 or status['lock_mask'])) or (not status.get('local_only') and (not self._map_matches(status) or any(status['counts'])))):
                     raise ValueError('The calibration changed before its save could be verified.')
                 if status['generation'] != p['baseline'] and not status['flags'] & (2 | 8 | 32):
                     if p['kind'] == 'reset' and not p.get('second_reset_copy'):

@@ -7,6 +7,12 @@ param(
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
+# Always collect the sibling checkout's shared simulator, even when the Python
+# environment has an editable install pointing at a different main checkout.
+$simulationRoot = Join-Path (Split-Path -Parent $repoRoot) 'scv2/simulation'
+if (Test-Path -LiteralPath (Join-Path $simulationRoot 'scv2_sim/__init__.py')) {
+    $env:PYTHONPATH = $simulationRoot + [System.IO.Path]::PathSeparator + $env:PYTHONPATH
+}
 $pythonPath = if ([System.IO.Path]::IsPathRooted($Python)) {
     $Python
 } else {
@@ -65,7 +71,11 @@ if ($LASTEXITCODE -ne 0) {
 
 # Close every dashboard window first so active recordings can flush normally.
 # Only SCV2 dashboard processes are targeted; never stop generic Python apps.
-$dashboardProcesses = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'SCV2-Dashboard*' })
+$replacedExecutables = @([System.IO.Path]::GetFullPath($outputPath),
+    [System.IO.Path]::GetFullPath((Join-Path $distPath 'SCV2-Dashboard.exe')))
+$dashboardProcesses = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.ProcessName -like 'SCV2-Dashboard*' -and $_.Path -in $replacedExecutables
+})
 foreach ($dashboardProcess in $dashboardProcesses) {
     try { [void]$dashboardProcess.CloseMainWindow() } catch { }
 }

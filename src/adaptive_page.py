@@ -11,17 +11,16 @@ class AdaptivePage(QtWidgets.QWidget):
         super().__init__()
         self.live_plot_enabled=live_plot_enabled
         layout=QtWidgets.QVBoxLayout(self)
-        title=QtWidgets.QLabel('Board calibration and packet holdover');title.setStyleSheet('font-size:18px;font-weight:600');layout.addWidget(title)
+        self.title=QtWidgets.QLabel('Board calibration and packet holdover');self.title.setStyleSheet('font-size:18px;font-weight:600');layout.addWidget(self.title)
         self.summary=QtWidgets.QLabel('Waiting for T2 telemetry. T1 firmware does not report learned calibration.');self.summary.setWordWrap(True);layout.addWidget(self.summary)
-        self.values={};grid=QtWidgets.QGridLayout();layout.addLayout(grid)
+        self.rows={};self.values={};grid=QtWidgets.QGridLayout();layout.addLayout(grid)
         specs=[('link','CAN link'),('feedback','Feedback state'),('budget','Held budget'),('pi','PI trim / integral'),
             ('charge','Charge gain / offset'),('discharge','Discharge gain / offset'),
-            ('applied_p','Applied charge A / B'),('applied_n','Applied discharge A / B'),
-            ('version','Applied map version'),('checkpoint','EEPROM checkpoint'),('windows','Accepted windows + / -'),('uncertainty','Window uncertainty')]
+            ('version','Correction revision'),('checkpoint','EEPROM checkpoint'),('windows','Accepted windows + / -'),('uncertainty','Window uncertainty')]
         for i,(key,label) in enumerate(specs):
             box=QtWidgets.QVBoxLayout();box.addWidget(QtWidgets.QLabel(label));value=QtWidgets.QLabel('Not reported')
             value.setStyleSheet('font-size:15px;color:#1f6f5f;');box.addWidget(value);self.values[key]=value
-            grid.addLayout(box,i//4,i%4)
+            self.rows[key]=box;grid.addLayout(box,i//4,i%4)
         self.evidence=QtWidgets.QLabel();self.evidence.setWordWrap(True)
         self.evidence.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.evidence)
@@ -45,7 +44,7 @@ class AdaptivePage(QtWidgets.QWidget):
             self.save_local.triggered.connect(lambda:operation_callback('export'))
             self.load_local.triggered.connect(lambda:operation_callback('load'))
         self.calibration_menu.setMenu(menu);self.calibration_menu.setEnabled(False);bar.addWidget(self.calibration_menu)
-        note=QtWidgets.QLabel('USB COM only. Reset/load require DC bus off and clear learning history. Map files contain the four parameters; reset/load also save to the board.');note.setWordWrap(True);bar.addWidget(note,1);layout.addLayout(bar)
+        self.calibration_note=QtWidgets.QLabel('USB COM only. Reset/load require DC bus off and clear learning history. Files contain the four reported correction parameters.');self.calibration_note.setWordWrap(True);bar.addWidget(self.calibration_note,1);layout.addLayout(bar)
         self.operation=QtWidgets.QLabel('Connect through USB COM to manage this board\'s learned calibration.')
         self.operation.setWordWrap(True);self.operation.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse);layout.addWidget(self.operation)
         self.graph=pg.GraphicsLayoutWidget();self.graph.setBackground('w');layout.addWidget(self.graph,1)
@@ -77,6 +76,9 @@ class AdaptivePage(QtWidgets.QWidget):
         stale=age>3
         self.evidence.setText(f"{'STALE - ' if stale else ''}Board {d['uid']}; build {d['build_tag']}; D1 received {age:.1f} s ago. " + evidence_text(d))
         self.evidence.setStyleSheet('color:#b45309;' if stale else 'color:#334155;')
+        if d.get('diagnostic_revision')==2:
+            self.evidence.setToolTip('Board identity only. Local identifier diagnostics are in L1; PI trim/integral are in T4.')
+            return
         self.evidence.setToolTip(f"Last residual {d['residual_mJ']} mJ; sigma {d['sigma_mJ']} mJ; weight {d['weight_ppm']}/1e6 J^-2. "
             f"Window {d['window_ms']} ms; minimum on-time {d['min_on_us']} us; maximum equivalent uncertainty {d['max_sigma_uA']} uA. "
             'The rejection describes the last completed attempt, not every current learning gate. Wireless delivery age is unknown.')
@@ -93,7 +95,9 @@ class AdaptivePage(QtWidgets.QWidget):
         self.calibration_menu.setEnabled(enabled)
         self.save.setEnabled(enabled);self.save_local.setEnabled(enabled)
         changing=enabled and bool(self.sample.get('uvlo')) and not self.sample.get('swen_out')
-        self.reset.setEnabled(changing);self.load_local.setEnabled(changing)
+        local_only=self.sample.get('power_model_revision')==4
+        self.reset.setEnabled(changing);self.load_local.setEnabled(changing and not local_only)
+        self.save_local.setEnabled(enabled and not local_only)
         for action in (self.reset,self.load_local):
             action.setToolTip('Requires fresh USB telemetry, DC bus off (UVLO), and switching off.')
 
@@ -107,6 +111,30 @@ class AdaptivePage(QtWidgets.QWidget):
             self.reported=False;self.sample={};self._update_actions()
             self.summary.setText('T1 telemetry: learned map is not reported by this firmware.');return
         self.reported=True;self.sample=dict(s);self.sample_at=time.monotonic();self._update_actions()
+        local_only=s.get('power_model_revision')==4
+        for key,box in self.rows.items():
+            for index in range(box.count()):
+                widget=box.itemAt(index).widget()
+                if widget:widget.setVisible(not local_only or key not in ('charge','discharge','version','windows','uncertainty'))
+        self.graph.setVisible(not local_only)
+        if local_only:
+            flags=s['learn_flags']
+            self.title.setText('Referee PI and local-model checkpoint')
+            self.values['link'].setText('HEALTHY' if s['can_link'] else 'DOWN / NO LINK')
+            self.values['feedback'].setText(str(s['feedback']))
+            self.values['budget'].setText(f"{s['held_budget_mW']/1000:.1f} W")
+            self.values['pi'].setText(f"{s['pi_trim_mW']/1000:+.2f} / {s['pi_z_mW']/1000:+.2f} W")
+            state='SAVE FAILED' if flags&32 else 'Save queued' if flags&8 else 'Dirty / pending' if flags&2 else 'Saved' if s['checkpoint_gen'] else 'Not saved'
+            self.values['checkpoint'].setText(f"{state}; generation {s['checkpoint_gen']}"+(' (boot restored)' if flags&4 else ''))
+            self.summary.setText('T4: referee gain/offset learner removed. Pbattery ≈ Vbus × Iload + Vcap × Icap. '
+                f"Referee PI {'ON' if flags&512 else 'OFF'}; {'active' if flags&64 else 'held'}; "
+                f"SWEN {'ON' if s['swen_out'] else 'OFF'}. Local feedforward qualification is independent of referee-fit windows.")
+            self.calibration_note.setText('Save checkpoints the local model only. Reset clears the local model with DC bus off. '
+                'Old gain/offset files cannot be exported or loaded. PI trim and integral are logged in T4 and plotted on LT8708 debug.')
+            self.reset.setText('Reset local identifier and history')
+            self._render_evidence()
+            return
+        self.reset.setText('Reset learned calibration and history')
         flags=s['learn_flags'];phase=s['feedback']
         names=('Link/source unavailable','Fresh feedback','Startup default','Packets missing: holding budget','Energy intentionally disabled','Command explicitly disabled')
         self.values['link'].setText('HEALTHY' if s['can_link'] else 'DOWN / NO LINK')
@@ -115,9 +143,6 @@ class AdaptivePage(QtWidgets.QWidget):
         self.values['pi'].setText(f"{s['pi_trim_mW']/1000:.2f} / {s['pi_z_mW']/1000:.2f} W")
         for key,g,b in [('charge','gain_p_ppm','offset_p_uA'),('discharge','gain_n_ppm','offset_n_uA')]:
             self.values[key].setText(f"{s[g]/1e6:.6f} / {s[b]/1e6:+.6f} A")
-        for key,a,b in [('applied_p','a_p_mcount','b_p_mcount'),('applied_n','a_n_mcount','b_n_mcount')]:
-            self.values[key].setText(f"{s[a]/1000:.3f} / {s[b]/1000:+.3f}")
-            self.values[key].setToolTip('A in DAC counts; B in DAC counts/A. These are the coefficients reported as applied on the board.')
         self.values['version'].setText(str(s['map_ver']))
         state='SAVE FAILED' if flags&32 else 'Save queued' if flags&8 else 'Dirty / pending' if flags&2 else 'Saved' if s['checkpoint_gen'] else 'Not saved'
         self.values['checkpoint'].setText(f"{state}; generation {s['checkpoint_gen']}"+(' (boot restored)' if flags&4 else ''))
@@ -128,10 +153,19 @@ class AdaptivePage(QtWidgets.QWidget):
         self.summary.setText(f"{algorithm}; {names[phase] if phase<len(names) else phase}. CAN command {age}. "
             f"Learning {'armed' if flags&1 else 'held'}; PI {'OFF' if flags&256 and not flags&512 else 'active' if flags&64 else 'held'}; "
             f"SWEN {'ON' if s['swen_out'] else 'OFF'}. Data are reported by the board.")
+        power_model=bool(flags & 1024)
+        self.title.setText('Referee power correction and packet holdover' if power_model else 'Board calibration and packet holdover')
+        if power_model:
+            self.summary.setText(self.summary.text() + ' Referee model: Pbus = gain × Vcap × Icap + Vbus × offset. '
+                'Separate charge/discharge correction; this is not the local DAC identifier. See LT8708 debug for that model.')
+            self.calibration_note.setText('USB COM only. Files back up referee gains/offsets only, not the LT8708 model. '
+                'Reset clears BOTH learners; reset/load require the DC bus off. Full combined calibration is saved in the board checkpoint.')
+        else:
+            self.calibration_note.setText('USB COM only. Reset/load require DC bus off and clear learning history. Files contain the four reported correction parameters.')
         self.observe_sample(s)
 
     def observe_sample(self,s):
-        if 'controller_ms' not in s:return
+        if 'controller_ms' not in s or s.get('power_model_revision')==4:return
         ms=s['controller_ms']
         if ms==self.last_ms:return
         if self.last_ms is not None and ms<self.last_ms:self.history.clear()

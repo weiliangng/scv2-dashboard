@@ -1,3 +1,5 @@
+> Superseded for the local-only T4/D2 candidate: see [LOCAL_ONLY_IDENTIFIER.md](LOCAL_ONLY_IDENTIFIER.md). The T3 material below documents the previous combined candidate.
+
 # SCV2 dashboard protocol
 
 ## Read-only evidence record D1
@@ -213,3 +215,43 @@ T2 field order and rates are unchanged. `learn_flags` bit 8 advertises switch
 support; bit 9 reports applied PI enabled state. Bit 6 still means currently
 active, and is clear when disabled. Older firmware lacks bit 8; dashboard
 control is unavailable. The dashboard waits for telemetry to show applied state.
+
+
+## T3 and L1 local candidate
+
+T1 and T2 remain unchanged and accepted by the dashboard. New firmware emits
+T3 with the same 93 integer positions as T2, but gain/offset fields now mean
+measured capacitor power -> effective bus power. learn_flags bit 10 identifies
+this model. The A/B fields mean static fallback calibration. Other fields and
+units retain their meanings. T3 is normally about 98 Hz: two 10 ms telemetry
+slots per second carry local diagnostics instead. Those slots do not increment
+the measurement sequence, so they do not masquerade as transport loss.
+
+L1 snapshots alternate legs every 500 ms (one per leg per second). Each frame
+has exactly 50 integers after L1, in this order:
+
+```
+controller_ms, direction, status, locked, wall_mask, p1_samples, p2_samples, lock_fail, r1_ppm, r2_ppm, sigma_uA, bias_uA, huber_rate_ppm, solve_rejects, collapse_rejects, r_min_ppm, envelope_count, relock_active, relock_done, relock_count, dac_std_mcount, n_eff_milli, fit_rmse_uA, dbic1_milli, dbic2_milli, r_lock_lo_ppm, r_lock_hi_ppm, y_pred_uA, innovation_uA, huber_weight_ppm, slope_ratio_ppm, dac_ff_mcount, ff_trim_mcount, ff_used, work_max_cycles, missed_ticks, sample_ms, gate_guard, gate_swen, gate_slew, gate_rail, gate_current, gate_cv, theta0_u, theta1_u, theta2_u, theta3_u, theta4_u, theta5_u, theta6_u
+```
+
+_ppm values are times 1e6; currents _uA times 1e6 A; DAC values _mcount times
+1000 counts; _milli times 1000. theta*_u are coefficient values times 1e6, with
+the v5 feature-dependent units. INT32_MIN denotes unavailable/nonfinite data.
+Gate counters, FF/trim, missed ticks, sample_ms and maximum cycles describe
+the active/global converter service even when the other leg's model is shown.
+ff_used means the fast path selected learned feedforward, not proof of SWEN on.
+p2_samples includes the original port's initial-lock/import acceptance baseline;
+look at increments. Scratchpad p1_samples/dac_std reset when the lock releases
+scratch memory; zero after lock does not imply a failed excitation test.
+
+Diagnostics never count as measurement Hz or keep HUD measurements fresh.
+L1 is retained in raw ingress recordings; T3 CSV exports explicitly include
+power_model_revision. The dashboard's LT8708 debug tab shows all fields and
+residual/noise/outlier histories. T1/T2 sources still work, with no invented L1.
+The shared Test Lab continues to model the older controller and is explicitly
+labelled as such for this candidate. Setup's published bundle is unchanged;
+use the matching local candidate images, not the published bundle, for this port.
+
+Wi-Fi requires the accompanying ESP bridge prefix-whitelist update (T3/L1).
+It changes no pins, radio policy or network command ownership. Bridge host tests
+still verify that network input cannot become a UART control command.

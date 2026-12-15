@@ -57,8 +57,9 @@ def source_text(s,fresh):
     if decision==4:selected={2:'CAN startup default (50 W)',3:'held CAN budget (last − 5 W)',4:'CAN energy intentionally disabled',5:'CAN command disabled'}.get(phase,'CAN')
     flags=s.get('learn_flags',0)
     effective=s.get('held_budget_mW',s['pset_W']*1000)/1000-(5 if decision==4 and phase==3 else 0)
+    learning='local identifier: see L1' if s.get('power_model_revision')==4 else f"learning {'armed' if flags&1 else 'held'}"
     return (f"Active input: {selected} · budget {effective:.1f} W · PI {'active' if flags&64 else 'held'} · "
-            f"learning {'armed' if flags&1 else 'held'} · burst {'active' if flags&128 else 'inactive'} · SWEN {'ON' if s['swen_out'] else 'OFF'}")
+            f"{learning} · burst {'active' if flags&128 else 'inactive'} · SWEN {'ON' if s['swen_out'] else 'OFF'}")
 
 
 class CalibrationProgress:
@@ -94,6 +95,7 @@ class CalibrationProgress:
 
     def summary(self,s,d,fresh=True):
         if not fresh or not s:return 'Waiting for fresh T2 and D1; idle time never advances readiness.'
+        if s.get('power_model_revision')==4:return 'Referee regression removed. Inspect charge/discharge lock, gates and residuals on LT8708 debug; PI trim alone cannot establish local accuracy.'
         if not d:return 'Waiting for D1 evidence. A flat gain of 1.0 is not identification.'
         notes=[]
         for suffix,bit,label in (('p',1,'Charge'),('n',2,'Discharge')):

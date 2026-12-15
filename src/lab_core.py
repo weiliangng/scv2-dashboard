@@ -197,23 +197,23 @@ def export_telemetry(directory, records, field_names):
     directory=Path(directory)
     keys=('time_s','energy_J','load_W','actual_pset_W','vcap_V','vbus_V',
           'observed_dac','observed_swen','seq')
-    measurement_fields=(*keys, *('reported_'+k for k in T2_EXTENSION_FIELDS), 'epoch')
+    measurement_fields=(*keys, *('reported_'+k for k in T2_EXTENSION_FIELDS), 'reported_power_model_revision', 'epoch')
     count=gaps=0; last_seq=last_epoch=None
     with (directory/'telemetry.csv').open('w',newline='',encoding='utf-8') as raw, \
          (directory/'measurements.csv').open('w',newline='',encoding='utf-8') as measured:
-        full=csv.DictWriter(raw,fieldnames=['sample_time_s','receipt_time_s','epoch',*field_names])
+        full=csv.DictWriter(raw,fieldnames=['sample_time_s','receipt_time_s','epoch',*field_names,'power_model_revision'])
         derived=csv.DictWriter(measured,fieldnames=measurement_fields)
         full.writeheader();derived.writeheader()
         for r in records:
             s=r['sample'];epoch=r['epoch']
-            full.writerow({'sample_time_s':r['time_s'],'receipt_time_s':r['receipt_s'],'epoch':epoch,**s})
-            derived.writerow({**measurement_row(r['time_s'],s),'epoch':epoch})
+            full.writerow({'sample_time_s':r['time_s'],'receipt_time_s':r['receipt_s'],'epoch':epoch,**s,'power_model_revision':s.get('power_model_revision',2 if 'algo' in s else 1)})
+            derived.writerow({**measurement_row(r['time_s'],s),'reported_power_model_revision':s.get('power_model_revision',2 if 'algo' in s else 1),'epoch':epoch})
             if last_seq is not None and epoch==last_epoch:
                 delta=(s['seq']-last_seq)&0xffffffff
                 if 1<delta<0x80000000:gaps+=delta-1
             last_seq,last_epoch=s['seq'],epoch;count+=1
     if not count:raise ValueError('No complete T1/T2 telemetry records available')
-    return {'samples':count,'sequence_gaps':gaps,'full_telemetry_fields':len(field_names)}
+    return {'samples':count,'sequence_gaps':gaps,'full_telemetry_fields':len(field_names)+1}
 
 
 def measurement_row(t,s):
@@ -226,5 +226,5 @@ def measurement_row(t,s):
             'vcap_V':s['vc_mV']/1000,'vbus_V':s['vb_mV']/1000,
             'observed_dac':s['dac1_ch1'],'observed_swen':s['swen_out'],'seq':s['seq']}
     if 'algo' in s:
-        row.update({'reported_'+key:s[key] for key in T2_EXTENSION_FIELDS})
+        row.update({'reported_'+key:s[key] for key in T2_EXTENSION_FIELDS if key in s})
     return row

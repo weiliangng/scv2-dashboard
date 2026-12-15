@@ -13,6 +13,19 @@ INVALID = -2147483648
 
 def parse_d1(line):
     parts = line.strip().split(',')
+    if parts[0] == 'D2':
+        if len(parts)!=5:raise ValueError('D2 identity field count mismatch')
+        keys=FIELDS[:4]
+        result={}
+        for key,value in zip(keys,parts[1:],strict=True):
+            if key in HEX:
+                if not re.fullmatch(r'[0-9A-Fa-f]{%d}' % HEX[key],value):raise ValueError(f'D2 invalid {key}')
+                result[key]=value.upper()
+            else:
+                if not re.fullmatch('[0-9]+',value) or int(value)>0xffffffff:raise ValueError('D2 invalid timestamp')
+                result[key]=int(value)
+        result['diagnostic_revision']=2
+        return result
     if parts[0] != 'D1':
         return None
     if len(parts) != len(FIELDS) + 1:
@@ -37,6 +50,7 @@ def parse_d1(line):
 
 
 def evidence_text(d):
+    if d.get("diagnostic_revision")==2:return "Referee gain/offset learner removed. D2 reports board identity; local identification evidence is in L1."
     notes = []
     for bit, name, suffix in ((1, 'Charge', 'p'), (2, 'Discharge', 'n')):
         spread = d[f'spread_{suffix}_uA']

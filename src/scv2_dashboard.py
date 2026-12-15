@@ -29,6 +29,7 @@ from lab_page import TestLab
 from adaptive_page import AdaptivePage
 from board_calibration import BoardCalibrationController
 from readonly_diagnostics import parse_d1
+from lt8708_debug import parse_l1, Lt8708Page
 from setup_page import SetupPage
 from scv2_sim.settings import telemetry_extension_fields
 
@@ -199,16 +200,23 @@ class TelemetryHistory:
         split = end % self.max_samples
         return tuple(np.concatenate((row[self._start:], row[:split])) for row in self._data)
 
+# T4 removes referee-fit values; T1/T2/T3 retain their historical contracts.
+REMOVED_REFEREE_FIELDS={'map_ver','gain_p_ppm','offset_p_uA','gain_n_ppm','offset_n_uA',
+                        'windows_p','windows_n','learn_accept','learn_reject','sigma_mJ'}
+T4_FIELDS=tuple(field for field in T2_FIELDS if field.name not in REMOVED_REFEREE_FIELDS)
+
 def parse_t1(line: str) -> dict[str, int] | None:
     """Parse one complete T1 CSV line; unrelated CLI output is ignored."""
     parts = line.strip().split(",")
-    if not parts or parts[0] not in ("T1","T2"):
+    if not parts or parts[0] not in ("T1","T2","T3","T4"):
         return None
-    fields=FIELDS if parts[0]=="T1" else T2_FIELDS
+    fields=FIELDS if parts[0]=="T1" else T4_FIELDS if parts[0]=="T4" else T2_FIELDS
     if len(parts) != len(fields) + 1:
         raise ValueError(f"{parts[0]} has {len(parts) - 1} values; expected {len(fields)}")
     try:
-        return {field.name: int(value, 10) for field, value in zip(fields, parts[1:], strict=True)}
+        sample = {field.name: int(value, 10) for field, value in zip(fields, parts[1:], strict=True)}
+        if parts[0] in ('T3','T4'): sample['power_model_revision'] = int(parts[0][1:])
+        return sample
     except ValueError as exc:
         raise ValueError("T1 contains a non-integer value") from exc
 
@@ -731,11 +739,48 @@ class Dashboard(QtWidgets.QMainWindow):
         self.tabs.addTab(self.graphs_page, "Graphs")
         self.tabs.addTab(self._command_page(), "USB CLI")
         self.tabs.addTab(self.lab, "Test Lab")
+        self.lt8708 = Lt8708Page()
+        self.tabs.addTab(self.lt8708, "LT8708 debug")
         self.tabs.setCurrentWidget(self.hud_page)
         self.tabs.currentChanged.connect(self._tab_changed)
         root_layout.addWidget(self.tabs)
+        capture_bar = QtWidgets.QHBoxLayout()
+        self.capture_status = QtWidgets.QLabel('Recording: not active')
+        self.capture_status.setWordWrap(True)
+        self.capture_status.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.capture_folder = QtWidgets.QPushButton('Open recording folder')
+        self.capture_folder.clicked.connect(self.open_capture_folder)
+        capture_bar.addWidget(self.capture_status, 1)
+        capture_bar.addWidget(self.capture_folder)
+        root_layout.addLayout(capture_bar)
+        self.capture_timer = QtCore.QTimer(self)
+        self.capture_timer.timeout.connect(self.refresh_capture_status)
+        self.capture_timer.start(1000)
+        self.refresh_capture_status()
         self.update_transport_controls()
         self.plot_controls.hide()
+
+    def refresh_capture_status(self) -> None:
+        recorder = self.lab.recorder
+        path = getattr(recorder, 'path', None)
+        self.capture_folder.setEnabled(path is not None)
+        if recorder.error:
+            text = f'Recording ERROR: {recorder.error} | {path}'
+        elif recorder.active:
+            text = f'Recording: {path} | chunks {recorder.written:,}; dropped {recorder.dropped:,}'
+        elif path is not None:
+            text = f'Recording stopped: {path} | chunks {recorder.written:,}; dropped {recorder.dropped:,}'
+        else:
+            text = 'Recording: not active. Connecting starts raw telemetry capture automatically.'
+        self.capture_status.setText(text)
+        self.capture_status.setStyleSheet('color:#b91c1c;' if recorder.error or recorder.dropped else '')
+        self.capture_status.setToolTip('Raw ingress includes T4 measurements, L1 local-identifier diagnostics, '
+            'D2 board identity and CLI traffic. L1 snapshots are not an exact replay of every learner update.')
+
+    def open_capture_folder(self) -> None:
+        path = getattr(self.lab.recorder, 'path', None)
+        if path is not None:
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(path)))
 
     def using_udp(self) -> bool:
         return self.transport_combo.currentData() == "udp"
@@ -811,7 +856,6 @@ class Dashboard(QtWidgets.QMainWindow):
         layout.addWidget(self._card_grid("Control and safety", ["mode_req", "decision", "swen_req", "safe", "uvlo", "fault_latched", "fault_bits", "cap_unhealthy"]), 3, 1)
         layout.addWidget(self._card_grid("CAN", ["can_bus", "can_p_valid", "can_p_fresh", "can_e_valid", "can_e_fresh", "can_e_disabled", "can_swen", "can_swen_valid", "can_swen_fresh"]), 4, 0)
         layout.addWidget(self._card_grid("UART and manual", ["uart_p_valid", "uart_p_fresh", "uart_e_valid", "uart_e_fresh", "uart_swen_req", "man_p_valid", "man_swen", "man_swen_valid", "btn_swen", "btn_swen_valid"]), 4, 1)
-        layout.addWidget(self._value_grid("Learned constants", ["gain_p_ppm", "gain_n_ppm", "offset_p_uA", "offset_n_uA"]), 5, 0, 1, 2)
         scroll.setWidget(page)
         return scroll
 
@@ -1033,6 +1077,7 @@ class Dashboard(QtWidgets.QMainWindow):
         self.hud_page.reset()
         self.hud_page.wireless = self.using_tcp()
         self.adaptive.clear_diagnostics()
+        self.lt8708.clear()
         self.setup.clear_session()
         if self.using_tcp():
             host = self.tcp_host.text().strip()
@@ -1178,6 +1223,14 @@ class Dashboard(QtWidgets.QMainWindow):
                 line = raw_record.decode("utf-8", errors="replace")
                 envelope = WirelessRecord.parse(line) if wireless else None
                 payload = envelope.telemetry if envelope else line
+                local = parse_l1(payload)
+                if local is not None:
+                    if envelope is not None:
+                        _, rebooted = self.wireless_timeline.append(envelope, sample=False)
+                        if rebooted:
+                            self.lt8708.clear(); self.clear_graph_history(); self.hud_page.reset(); self.last_seq = None
+                    self.lt8708.set_diagnostics(local, received_at)
+                    continue
                 diagnostics = parse_d1(payload)
                 if diagnostics is not None:
                     if envelope is not None:
@@ -1287,6 +1340,7 @@ class Dashboard(QtWidgets.QMainWindow):
         self.last_sample = sample
         if self.setup.sample is not sample:self.setup.observe_sample(sample,time.monotonic())
         self.adaptive.set_sample(sample)
+        self.lt8708.set_sample(sample)
         self.hud_page.set_transport_context(self.hud_context())
         self.hud_page.set_sample(sample, already_accumulated=hud_already_accumulated)
         for name, card in self.numeric_cards.items():
