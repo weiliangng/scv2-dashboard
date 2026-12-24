@@ -8,6 +8,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from hud_config import HUD_CONFIG, HudConfig
 from board_hud import BoardInstruments
+from can_status import reported_budget, source_name
 
 
 @dataclass(frozen=True)
@@ -61,18 +62,8 @@ def hud_values(sample: dict[str, int], cfg: HudConfig = HUD_CONFIG,
     )
     energy = min(cfg.capacity_j, max(0.0, 0.5 * cfg.bank_capacitance_f *
                                    (max(0.0, voltage)**2 - cfg.cap_cutoff_v**2)))
-    # Follow EXTERNAL source arbitration, even when safety inhibits switching.
-    # pset_W is intentionally not used: burst control can modify that setpoint.
-    budget, source = None, "No fresh referee input"
-    if sample["mode_req"] != 0:
-        source = "Referee budget inactive in this mode"
-    elif all(sample[k] for k in ("uart_p_valid", "uart_p_fresh", "uart_e_valid", "uart_e_fresh")):
-        budget, source = float(sample["uart_p"]), "UART"
-    elif sample["can_p_valid"] and sample["can_p_fresh"]:
-        budget, source = float(sample["can_p"]), "CAN"
-    if sample["mode_req"] == 0 and sample.get("can_link") and sample.get("feedback") in (2, 3):
-        budget = sample["held_budget_mW"] / 1000 + (-5 if sample["feedback"] == 3 else 0)
-        source = "CAN startup default" if sample["feedback"] == 2 else "CAN held budget (-5 W)"
+    budget = reported_budget(sample)
+    source = source_name(sample)
     status = (sample["fault_bits"] & 0x03) | (
         0x04 if sample["can_p_valid"] and sample["can_p_fresh"] else 0)
     return HudValues(voltage, load, current, energy,

@@ -66,16 +66,16 @@ class HudModelTests(unittest.TestCase):
     def test_sources_and_status(self):
         self.assertIsNone(hud_values(sample(can_p_fresh=0)).potential_w)
         self.assertIsNone(hud_values(sample(can_p_valid=0)).potential_w)
-        self.assertIsNone(hud_values(sample(mode_req=1)).potential_w)
+        self.assertIsNone(hud_values(sample(decision=3,mode_req=1)).potential_w)
         self.assertEqual(hud_values(sample(can_e_disabled=1, can_e_valid=0, can_e=777)).budget_w, 80)
-        uart = sample(uart_p=100, uart_p_valid=1, uart_p_fresh=1,
+        uart = sample(decision=5,uart_p=100, uart_p_valid=1, uart_p_fresh=1,
                       uart_e_valid=1, uart_e_fresh=1)
         self.assertEqual(hud_values(uart).budget_source, "UART")
-        self.assertEqual(hud_values({**uart, "uart_e_fresh": 0}).budget_source, "CAN")
+        self.assertEqual(hud_values({**uart, "uart_e_fresh": 0}).budget_source, "UART")
         self.assertEqual(hud_values(sample(fault_bits=3)).status, 7)
         self.assertEqual(hud_values(sample(fault_bits=0x80, can_p_fresh=0)).status, 0)
-        # Safety inhibition must not hide available potential power.
-        self.assertEqual(hud_values(sample(decision=0, swen_out=0)).potential_w, -160)
+        # Protection is the reported decision; never infer a live CAN source.
+        self.assertIsNone(hud_values(sample(decision=0, swen_out=0)).potential_w)
 
     def test_geometry_and_overflow(self):
         full = bar_geometry(1000, 1, 50, 0)
@@ -160,7 +160,7 @@ class HudUiTests(unittest.TestCase):
         window.tabs.setCurrentWidget(window.graphs_page)
         window.refresh_graphs(force=True)
         self.assertEqual(len(window.graph_curves), 6)
-        self.assertEqual(window.graph_plots[2].titleLabel.text, "P_Chassis and P_Limit")
+        self.assertEqual(window.graph_plots[2].titleLabel.text, "P_Chassis and reported budget")
         self.assertAlmostEqual(window.graph_curves[2].yData[-1], 240.0)
         self.assertAlmostEqual(window.graph_curves[3].yData[-1], 80.0)
         window.hud_page.reset()
@@ -206,8 +206,8 @@ class HudUiTests(unittest.TestCase):
         s=sample(decision=4,feedback=3,can_link=1,can_e_fresh=0,held_budget_mW=70000,learn_flags=0)
         page.set_sample(s)
         self.assertEqual(page.monitor.states['can'][0],AMBER)
-        self.assertEqual(page.monitor.budget,'65 W')
-        self.assertIn('HELD',page.monitor.source)
+        self.assertEqual(page.monitor.budget,'70 W')
+        self.assertIn('HOLDING BUDGET',page.monitor.source)
         page.set_sample(s|{'fault_bits':2,'fault_latched':1,'swen_out':0})
         self.assertEqual(page.monitor.states['cap'][0],RED)
         self.assertEqual(page.monitor.lights['fault'][2],RED)

@@ -32,6 +32,7 @@ from readonly_diagnostics import parse_d1
 from lt8708_debug import parse_l1, Lt8708Page
 from setup_page import SetupPage
 from telemetry_schema import T2_EXTENSION_FIELDS
+from can_status import reported_budget, reported_energy
 
 
 @dataclass(frozen=True)
@@ -117,34 +118,12 @@ UART_DECISION = DECISION.index("UART")
 
 def graph_values(sample: dict[str, int]) -> tuple[float, float, float, float, float, float]:
     """Return energy, Vcap, chassis/referee power, capacitor power, and request."""
-    energy = math.nan
-    if (
-        sample["decision"] == CAN_DECISION
-        and sample["can_e_valid"]
-        and sample["can_e_fresh"]
-        and not sample["can_e_disabled"]
-    ):
-        energy = float(sample["can_e"])
-    elif sample["decision"] == UART_DECISION and sample["uart_e_valid"] and sample["uart_e_fresh"]:
-        energy = float(sample["uart_e"])
-
-    vcap = sample["vc_mV"] / 1000.0
-    p_chassis = sample["vb_mV"] * sample["il_mA"] / 1_000_000.0
-    p_limit = math.nan
-    # This mirrors SCV2's EXTERNAL input priority: fresh UART power and energy
-    # take precedence; otherwise a fresh valid CAN command is used.
-    if (
-        sample["decision"] == UART_DECISION
-        and sample["uart_p_valid"]
-        and sample["uart_p_fresh"]
-        and sample["uart_e_valid"]
-        and sample["uart_e_fresh"]
-    ):
-        p_limit = float(sample["uart_p"])
-    elif sample["decision"] == CAN_DECISION and sample["can_p_valid"] and sample["can_p_fresh"]:
-        p_limit = float(sample["can_p"])
-    if sample["decision"] == CAN_DECISION and sample.get("feedback") in (2, 3):
-        p_limit = sample["held_budget_mW"] / 1000 + (-5 if sample["feedback"] == 3 else 0)
+    reported = reported_energy(sample)
+    energy = math.nan if reported is None else reported
+    vcap = sample['vc_mV'] / 1000.0
+    p_chassis = sample['vb_mV'] * sample['il_mA'] / 1_000_000.0
+    budget = reported_budget(sample)
+    p_limit = math.nan if budget is None else budget
     p_cap = sample["vc_mV"] * sample["io_mA"] / 1_000_000.0
     p_req = float(sample["pset_W"]) - p_chassis
     return energy, vcap, p_chassis, p_limit, p_cap, p_req
@@ -894,7 +873,7 @@ class Dashboard(QtWidgets.QMainWindow):
         specs = (
             ("Energy Buffer (Virtual)", "J", 0.0, 70.0),
             ("V_Cap", "V", 0.0, 30.0),
-            ("P_Chassis and P_Limit", "W", -50.0, 400.0),
+            ("P_Chassis and reported budget", "W", -50.0, 400.0),
             ("P_Cap and P_Req", "W", -260.0, 260.0),
         )
         plots: list[pg.PlotItem] = []
@@ -923,7 +902,7 @@ class Dashboard(QtWidgets.QMainWindow):
             plots[0].plot(pen=pg.mkPen("#a855f7", width=1), connect="finite"),
             plots[1].plot(pen=pg.mkPen("#2563eb", width=1), connect="finite"),
             plots[2].plot(name="P_Chassis", pen=pg.mkPen("#dc2626", width=1), connect="finite"),
-            plots[2].plot(name="P_Limit", pen=pg.mkPen("#2563eb", width=1), connect="finite"),
+            plots[2].plot(name="Reported budget", pen=pg.mkPen("#2563eb", width=1), connect="finite"),
             plots[3].plot(name="P_Cap", pen=pg.mkPen("#16a34a", width=1), connect="finite"),
             plots[3].plot(name="P_Req", pen=pg.mkPen("#f59e0b", width=1), connect="finite"),
         )

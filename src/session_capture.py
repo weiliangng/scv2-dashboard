@@ -14,6 +14,7 @@ import math
 import csv
 
 from telemetry_schema import T2_EXTENSION_FIELDS
+from can_status import reported_energy
 
 # Schema is immutable for the process. Avoid a JSON file read for every sample.
 
@@ -215,10 +216,8 @@ def export_telemetry(directory, records, field_names):
 
 def measurement_row(t,s):
     """Display only measurements/status reported by the controller; no estimation."""
-    source='uart' if s['decision']==5 else 'can' if s['decision']==4 else None
-    energy_valid=bool(source and s[source+'_e_valid'] and s[source+'_e_fresh'] and
-                      not (source=='can' and s['can_e_disabled']))
-    row = {'time_s':t,'energy_J':s[source+'_e'] if energy_valid else float('nan'),
+    energy = reported_energy(s)
+    row = {'time_s':t,'energy_J':energy if energy is not None else float('nan'),
             'load_W':s['vb_mV']*s['il_mA']/1e6,'actual_pset_W':s['pset_W'],
             'vcap_V':s['vc_mV']/1000,'vbus_V':s['vb_mV']/1000,
             'observed_dac':s['dac1_ch1'],'observed_swen':s['swen_out'],'seq':s['seq']}

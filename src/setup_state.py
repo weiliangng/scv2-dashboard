@@ -1,7 +1,7 @@
 """Read-only presentation of firmware decisions and bounded host-side stability evidence."""
 from collections import deque
 import time
-from can_status import can_status
+from can_status import can_status, uart_status, source_name, feedback_text, reported_budget
 
 GREY='#64748b';GREEN='#15803d';RED='#b91c1c';AMBER='#b45309';BLUE='#0369a1'
 
@@ -38,29 +38,29 @@ def board_state(s, fresh):
     bus_bad=bool(s['uvlo'] or s['fault_bits']&1 or bus>=30)
     # Bus OVP is a firmware fault bit. Voltage is also shown without assuming cable insertion.
     ratio=max(0,min(1,power/300));load_color=BLUE if power<0 else f'#{round(21+164*ratio):02x}{round(128-100*ratio):02x}2b'
-    link=bool(s.get('can_link',s.get('can_bus',0)))
     can=can_status(s,fresh)
-    uart_fresh=bool(s['uart_p_valid'] and s['uart_p_fresh'] and s['uart_e_valid'] and s['uart_e_fresh'])
-    selected=s['decision']==5
+    uart=uart_status(s,fresh)
     return {
         'cap':(cap_color,f'{cap:.2f} V / ceiling {limit:.2f} V',f"Cap current {s['io_mA']/1000:+.3f} A; {'SWEN off: firmware forces reported current to zero' if not s['swen_out'] else 'measured current'}. Current command {s['ic_mA']/1000:+.3f} A is separate. OVP 30 V."),
         'bus':(RED if bus_bad else GREEN,f'{bus:.2f} V; '+('UVLO / protection' if bus_bad else 'voltage accepted'), 'Uses firmware UVLO/fault state. Bus current is not independently measured; zero voltage is not proof of miswiring.'),
         'load':(load_color,f'{power:+.1f} W / {s["il_mA"]/1000:+.3f} A','Displayed power = measured Vbus × measured load current. Negative is regeneration. Instantaneous telemetry, not a power-quality test.'),
-        'can':(AMBER if can.link and can.warning else GREEN if can.link else GREY,can.detail,'Uses board link/freshness flags and selected CAN feedback phase, not PC packet timers. RX/ACK does not prove physical insertion or expose a distinct bus-off reason.'),
-        'uart':(GREEN if selected and uart_fresh else GREY if link or uart_fresh else RED,'Selected / fresh' if selected and uart_fresh else 'Standby' if link or uart_fresh else 'No usable external source','Fresh UART power AND energy have priority over CAN. This is the external command UART, not the ESP debug UART.'),
+        'can':(AMBER if can.warning else GREEN if can.selected or can.link else GREY,can.detail,'Uses board link/freshness flags and selected CAN feedback phase, not PC packet timers. RX/ACK does not prove physical insertion or expose a distinct bus-off reason.'),
+        'uart':(GREEN if uart.selected else GREY,uart.short,uart.detail),
     }
 
 
 def source_text(s,fresh):
     if not s or not fresh:return 'Active input: unknown — waiting for fresh board telemetry'
-    decision=s['decision'];phase=s.get('feedback',0)
-    selected={0:'protection',1:'idle / UVLO',2:'no source',3:'manual',4:'CAN',5:'UART',6:'measurement mode',7:'direct GPIO'}.get(decision,'unknown')
-    if decision==4:selected={2:'CAN startup default (50 W)',3:'held CAN budget (last − 5 W)',4:'CAN energy intentionally disabled',5:'CAN command disabled'}.get(phase,'CAN')
     flags=s.get('learn_flags',0)
-    effective=s.get('held_budget_mW',s['pset_W']*1000)/1000-(5 if decision==4 and phase==3 else 0)
+    budget=reported_budget(s)
+    budget_text=f'{budget:g} W' if budget is not None else 'not reported / inactive'
     learning='local identifier: see L1' if s.get('power_model_revision')==4 else f"learning {'armed' if flags&1 else 'held'}"
-    return (f"Active input: {selected} · budget {effective:.1f} W · PI {'active' if flags&64 else 'held'} · "
-            f"{learning} · burst {'active' if flags&128 else 'inactive'} · SWEN {'ON' if s['swen_out'] else 'OFF'}")
+    request=str(s['swen_req']) if 'swen_req' in s else 'not reported'
+    return (f"Active input: {source_name(s)} / {feedback_text(s.get('feedback'))} · "
+            f"reported budget {budget_text} · applied setpoint {s['pset_W']} W · "
+            f"PI {'active' if flags&64 else 'held'} · {learning} · "
+            f"SWEN request {request}; output {'ON' if s['swen_out'] else 'OFF'}")
+
 
 
 class CalibrationProgress:

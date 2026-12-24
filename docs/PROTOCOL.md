@@ -93,8 +93,9 @@ reboots. They are different counters.
 The Board calibration tab displays reported data, including persistence state.
 T1 sources remain supported and show calibration as not reported. Raw sessions
 preserve the full record; measurement CSV adds `reported_<field>` T2 columns
-in these wire units. Graphs/HUD show the derated holdover/default budget and
-leave stale energy blank. Learning is executed on the STM32; the desktop displays its reported state.
+in these wire units. Graphs/HUD show the reported untrimmed input budget and keep the reported
+`pset_W` separate. The desktop applies no holdover/PI/burst adjustment;
+unavailable energy stays blank. Learning is executed on the STM32; the desktop displays its reported state.
 
 Wireless W1 envelopes can contain either T1 or T2; the envelope and capture-time
 semantics are unchanged. Update an ESP bridge whose input filter only accepts
@@ -262,3 +263,10 @@ use the matching local candidate images, not the published bundle, for this port
 Wi-Fi requires the accompanying ESP bridge prefix-whitelist update (T3/L1).
 It changes no pins, radio policy or network command ownership. Bridge host tests
 still verify that network input cannot become a UART control command.
+
+## Direct board-state presentation
+
+See [all reported CAN/UART states](REPORTED_INPUT_STATES.md) for decision and
+feedback mappings, raw flag semantics, output/request separation, and exhaustive
+permutation checks. The dashboard consumes reported decisions instead of
+re-running arbitration or reconstructing setpoints.

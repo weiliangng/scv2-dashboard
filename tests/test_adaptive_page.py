@@ -37,8 +37,8 @@ class AdaptiveTelemetryTests(unittest.TestCase):
         from hud import hud_values
         from session_capture import measurement_row
         s=sample();s.update(decision=4,mode_req=0,can_p_fresh=0)
-        self.assertEqual(graph_values(s)[3],65)
-        self.assertEqual(hud_values(s).budget_w,65)
+        self.assertEqual(graph_values(s)[3],70)
+        self.assertEqual(hud_values(s).budget_w,70)
         self.assertEqual(measurement_row(1,s)['reported_gain_p_ppm'],1060000)
         self.assertNotIn('reported_gain_p_ppm',measurement_row(1,demo_sample(1)))
 

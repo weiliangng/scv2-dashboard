@@ -132,9 +132,9 @@ class StateTests(unittest.TestCase):
         self.assertTrue(all(v[0]==GREY for v in board_state(s,False).values()))
         s.update(can_e_fresh=0,feedback=3)
         self.assertEqual(board_state(s,True)['can'][0],AMBER)
-        self.assertIn('last − 5 W',source_text(s,True));self.assertIn('65.0 W',source_text(s,True))
+        self.assertIn('Command stale: holding budget',source_text(s,True));self.assertIn('reported budget 70 W',source_text(s,True))
         s.update(decision=5,uart_p_valid=1,uart_p_fresh=1,uart_e_valid=1,uart_e_fresh=1)
-        self.assertIn('UART',source_text(s,True));self.assertIn('Selected',board_state(s,True)['uart'][1])
+        self.assertIn('UART',source_text(s,True));self.assertEqual('SELECTED',board_state(s,True)['uart'][1])
         s.update(uvlo=1);self.assertEqual(board_state(s,True)['bus'][0],RED)
 
     def test_idle_counter_jumps_ineligible_and_rejected_windows_cannot_settle(self):

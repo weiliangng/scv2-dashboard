@@ -78,9 +78,10 @@ The Graphs tab uses a 30-second oscilloscope-style sweep in a 2-by-2 layout.
 At the end of each pass, the plotted history is cleared and a new trace begins
 at zero. It redraws only while visible, at no more than 15 Hz, and plots virtual
 CAN/UART energy, capacitor voltage, chassis power, active referee power limit,
-capacitor power, and requested power. `P_Limit` overlays `P_Chassis` only when
-the active UART or CAN command is valid and fresh. PyQtGraph clips data outside
-the visible time range and uses peak-preserving automatic downsampling when
+capacitor power, and requested power. `Reported budget` overlays `P_Chassis`
+using the board-reported selected input budget. The untrimmed budget and the
+control-task setpoint are separate values. PyQtGraph clips data outside the
+visible time range and uses peak-preserving automatic downsampling when
 zoomed out.
 
 ![Graphs tab showing the 30-second sweep for virtual energy, capacitor voltage, chassis/referee power, and capacitor/requested power](docs/images/graphs-demo.png)
@@ -199,7 +200,7 @@ a new recording in another folder, stop recording, or export telemetry.
 `session.json` includes recorder drop/error counts; `ingress.jsonl` preserves raw
 bytes, receipt timing and connection/command events. Disk use grows with duration.
 
-**Export telemetry…** on real telemetry copies a complete flushed prefix without
+**Export telemetryâ€¦** on real telemetry copies a complete flushed prefix without
 stopping capture. The export contains:
 
 - `raw_session/`: replayable ingress snapshot and metadata;
@@ -222,3 +223,8 @@ controller simulator and needs no sibling SCV2 checkout or native C compiler.
 
 See [live capture and rendering checks](docs/LIVE_CAPTURE_CHECKS.md) for the
 physical USB recording check, rendering measurements and regression coverage.
+
+CAN/UART status follows the board-reported `decision` and `feedback` fields.
+The untrimmed input budget and control-task setpoint are displayed separately;
+input freshness does not cause desktop re-arbitration. See the
+[reported input state table](docs/REPORTED_INPUT_STATES.md).

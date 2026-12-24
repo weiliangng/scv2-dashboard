@@ -140,7 +140,7 @@ class AdaptivePage(QtWidgets.QWidget):
         flags=s['learn_flags'];phase=s['feedback']
         names=FEEDBACK_NAMES
         self.values['link'].setText('HEALTHY' if s['can_link'] else 'DOWN / NO LINK')
-        self.values['feedback'].setText(names[phase] if phase<len(names) else str(phase))
+        self.values['feedback'].setText(feedback_text(phase))
         self.values['budget'].setText(f"{s['held_budget_mW']/1000:.1f} W")
         self.values['pi'].setText(f"{s['pi_trim_mW']/1000:.2f} / {s['pi_z_mW']/1000:.2f} W")
         for key,g,b in [('charge','gain_p_ppm','offset_p_uA'),('discharge','gain_n_ppm','offset_n_uA')]:
@@ -152,7 +152,7 @@ class AdaptivePage(QtWidgets.QWidget):
         self.values['uncertainty'].setText(f"Last {s['sigma_mJ']/1000:.3f} J; rejected {s['learn_reject']} since init")
         algorithm=('Legacy','PI','Adaptive')[min(2,s['algo'])]
         age='never received' if s['cmd_age_ms']==0xffffffff else f"{s['cmd_age_ms']} ms old"
-        self.summary.setText(f"{algorithm}; {names[phase] if phase<len(names) else phase}. CAN command {age}. "
+        self.summary.setText(f"{algorithm}; {feedback_text(phase)}. CAN command {age}. "
             f"Learning {'armed' if flags&1 else 'held'}; PI {'OFF' if flags&256 and not flags&512 else 'active' if flags&64 else 'held'}; "
             f"SWEN {'ON' if s['swen_out'] else 'OFF'}. Data are reported by the board.")
         power_model=bool(flags & 1024)

@@ -5,7 +5,7 @@ import math
 
 from PySide6 import QtCore, QtGui, QtWidgets
 from setup_backend import resource
-from can_status import can_status
+from can_status import can_status, uart_status, source_name, reported_budget, reported_energy
 from setup_state import board_state, transport_states, source_text, GREY, GREEN, RED, AMBER, BLUE
 
 INK='#e5edf6';MUTED='#91a3b8';TRACK='#283749';PANEL='#111722'
@@ -165,7 +165,7 @@ class BoardInstruments(QtWidgets.QWidget):
             if key=='can':
                 short=can_status(s,fresh).short
             elif key=='uart':
-                short=('SELECTED' if color==GREEN else 'STANDBY' if color==GREY and fresh else ('NO SOURCE' if fresh else 'UNKNOWN'))
+                short=uart_status(s,fresh).short
             elif key=='usb':
                 short=('STREAMING' if color==GREEN else 'ENUMERATED' if color==AMBER and not context.get('serial_open') else 'STALE' if context.get('serial_open') else 'OFFLINE')
             else:
@@ -182,35 +182,24 @@ class BoardInstruments(QtWidgets.QWidget):
             self.lights[key]=(name,short,color,tip+'\n'+text)
         flags=(s or {}).get('learn_flags',0)
         for key,name,on,color in (
-            ('swen','SWITCHING',bool((s or {}).get('swen_out')),GREEN),
+            ('swen','SWEN OUTPUT',bool((s or {}).get('swen_out')),GREEN),
             ('pi','PI',bool(flags&64),GREEN),('learn','LEARNING',bool(flags&1),GREEN),
             ('burst','BURST',bool(flags&128),AMBER),
             ('fault','PROTECTION',bool((s or {}).get('fault_latched') or (s or {}).get('uvlo')),RED)):
             self.lights[key]=(name,'ON' if on else 'OFF',color if fresh and on else GREY,
                               self.detail if fresh else 'Telemetry unavailable / stale')
-        decision=(s or {}).get('decision',2);phase=(s or {}).get('feedback',0)
-        self.source={0:'PROTECTION',1:'IDLE / UVLO',2:'NO SOURCE',3:'MANUAL',4:'CAN',5:'UART',6:'MEASURE',7:'DIRECT GPIO'}.get(decision,'UNKNOWN') if fresh else 'NO LIVE DATA'
-        if fresh and decision==4:self.source={2:'CAN · DEFAULT 50 W',3:'CAN · HELD −5 W',4:'CAN · ENERGY OFF',5:'CAN · DISABLED'}.get(phase,'CAN')
-        budget=(s or {}).get('held_budget_mW',(s or {}).get('pset_W',0)*1000)/1000-(5 if decision==4 and phase==3 else 0)
-        self.budget=f'{budget:g} W' if fresh else '— W'
-        self.source_color=AMBER if fresh and phase in (2,3) else GREEN if fresh and decision in (4,5) else GREY
-        if fresh and s:
-            if decision==5 and s.get('uart_p_valid') and s.get('uart_p_fresh'):
-                self.arb_power=f"{s['uart_p']} W"
-            elif decision==3 and s.get('man_p_valid'):
-                self.arb_power=f"{s['man_p']} W"
-            else:
-                self.arb_power=self.budget
-            if decision==5:
-                self.arb_energy=f"{s['uart_e']} J" if s.get('uart_e_valid') and s.get('uart_e_fresh') else '— J'
-            elif decision==4:
-                if s.get('can_e_disabled'):self.arb_energy='E OFF'
-                elif s.get('can_e_valid') and s.get('can_e_fresh'):self.arb_energy=f"{s['can_e']} J"
-                else:self.arb_energy='— J'
-            else:
-                self.arb_energy='— J'
-        else:
-            self.arb_power='— W';self.arb_energy='— J'
+        decision=(s or {}).get('decision')
+        self.source=source_name(s,fresh) if fresh else 'NO LIVE DATA'
+        if fresh and decision==4:
+            self.source += ' / '+can_status(s).short
+        budget=reported_budget(s) if fresh and s else None
+        self.budget=f'{budget:g} W' if budget is not None else '— W'
+        self.source_color=GREEN if fresh and decision in (4,5) else GREY
+        self.arb_power=self.budget
+        energy=reported_energy(s) if fresh and s else None
+        self.arb_energy=f'{energy:g} J' if energy is not None else '— J'
+        if fresh and s and decision==4 and s.get('feedback')==4:
+            self.arb_energy='E OFF'
         self._update_power_flow(s,v,fresh,now)
         self.setAccessibleDescription(self.detail+'; '+'; '.join(k+': '+x[1] for k,x in self.states.items()))
 
@@ -224,17 +213,8 @@ class BoardInstruments(QtWidgets.QWidget):
         p_load=v.load_w if v else s['vb_mV']*s['il_mA']/1_000_000.0
         p_cap=v.voltage_v*v.current_a if v else s['vc_mV']*s['io_mA']/1_000_000.0
         p_sum=p_load+p_cap
-        decision=s.get('decision',2);phase=s.get('feedback',0)
-        p_limit=None;ref_e=None
-        if decision==5 and all(s.get(k) for k in ('uart_p_valid','uart_p_fresh','uart_e_valid','uart_e_fresh')):
-            p_limit=float(s['uart_p']);ref_e=float(s['uart_e'])
-        elif decision==4:
-            if phase in (2,3):
-                p_limit=s.get('held_budget_mW',s.get('pset_W',0)*1000)/1000.0-(5.0 if phase==3 else 0.0)
-            elif s.get('can_p_valid') and s.get('can_p_fresh'):
-                p_limit=float(s['can_p'])
-            if s.get('can_e_valid') and s.get('can_e_fresh') and not s.get('can_e_disabled'):
-                ref_e=float(s['can_e'])
+        p_limit=reported_budget(s)
+        ref_e=reported_energy(s)
         unbounded=ref_e is not None and 0.0<ref_e<60.0
         if unbounded:
             if self._energy_hist and now<self._energy_hist[-1][0]:self._energy_hist.clear()
@@ -481,11 +461,11 @@ class BoardInstruments(QtWidgets.QWidget):
         p.setFont(f);p.setPen(instrument_color(ucol))
         p.drawText(QtCore.QRectF(uart_rect.x()+24,uart_rect.y()+uart_rect.height()/2-1,uw,uart_rect.height()/2-3),QtCore.Qt.AlignmentFlag.AlignLeft|QtCore.Qt.AlignmentFlag.AlignVCenter,QtGui.QFontMetrics(f).elidedText(uval,QtCore.Qt.TextElideMode.ElideRight,round(uw)))
         self.hitboxes.append((uart_rect,'uart',utip))
-        # Right: Final arbitrated W / J from SCV2
+        # Right: Reported input budget and usable energy from SCV2.
         aw=max(24.0,arb_rect.width()-16)
         self.text(p,QtCore.QRectF(arb_rect.x()+8,arb_rect.y()+4,aw,arb_rect.height()/2-2),self.arb_power,10.5 if not compact else 9.0,self.source_color if self.fresh else MUTED,True,QtCore.Qt.AlignmentFlag.AlignRight|QtCore.Qt.AlignmentFlag.AlignVCenter)
         self.text(p,QtCore.QRectF(arb_rect.x()+8,arb_rect.y()+arb_rect.height()/2-1,aw,arb_rect.height()/2-3),self.arb_energy,9.5 if not compact else 8.5,INK if self.fresh else MUTED,True,QtCore.Qt.AlignmentFlag.AlignRight|QtCore.Qt.AlignmentFlag.AlignVCenter)
-        self.hitboxes.append((arb_rect,'source',f'Arbitrated input: {self.source}\nPower limit: {self.arb_power}\nBuffer energy: {self.arb_energy}'))
+        self.hitboxes.append((arb_rect,'source',f'Board decision: {self.source}\nReported budget: {self.arb_power}\nBuffer energy: {self.arb_energy}'))
 
     def paint_footer(self,p):
         keys=('swen','pi','learn','burst','fault');gap=(self.width()-24)/len(keys)
