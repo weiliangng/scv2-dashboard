@@ -120,13 +120,13 @@ class SetupPage(QtWidgets.QWidget):
         form=QtWidgets.QFormLayout();v.addLayout(form)
         self.adapter=QtWidgets.QComboBox();self.adapter.setEditable(True);self.adapter.addItem('Wi-Fi');form.addRow('Windows Wi-Fi adapter',self.adapter)
         self.ssid=QtWidgets.QLineEdit();self.ssid.setPlaceholderText('SCV2-Bridge-XXXXXX — read the ESP AP name');form.addRow('Bridge SSID',self.ssid)
-        self.password=QtWidgets.QLineEdit('33013401');self.password.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password);form.addRow('Debugger password',self.password)
+        self.password=QtWidgets.QLineEdit('33013401');self.password.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password);form.addRow('Bridge Wi-Fi password',self.password)
         row=QtWidgets.QHBoxLayout();v.addLayout(row)
         self.button(row,'List Wi-Fi adapters',self.list_wifi)
         self.button(row,'Connect to bridge Wi-Fi…',self.join_wifi)
         self.restore_button=self.button(row,'Restore previous Wi-Fi',self.restore_wifi)
         self.button(row,'Windows Wi-Fi settings',lambda:QtGui.QDesktopServices.openUrl(QtCore.QUrl('ms-settings:network-wifi')))
-        v.addWidget(label('Wi-Fi switching is optional and asks before changing your current connection. Internet may pause; download firmware first. If Windows denies access, allow location access or connect manually. A listed secondary adapter may be managed by the primary radio.'))
+        v.addWidget(label('Wi-Fi switching is optional and asks before changing your current connection. Internet may pause; download files first if you plan to program devices later. Joining an already-programmed bridge needs no firmware download. If Windows denies access, allow location access or connect manually. A listed secondary adapter may be managed by the primary radio.'))
         row=QtWidgets.QHBoxLayout();v.addLayout(row)
         self.button(row,'Check bridge status',self.check_bridge)
         self.button(row,'Pair bridge with observed STM32…',self.pair_bridge)
@@ -307,8 +307,6 @@ class SetupPage(QtWidgets.QWidget):
     def join_wifi(self):
         if self.wifi_state:
             QtWidgets.QMessageBox.information(self,'Pending Wi-Fi restoration','Restore the previous session first.');return
-        if len(self.images)!=2:
-            QtWidgets.QMessageBox.information(self,'Prepare for offline use','Download / verify firmware first, before leaving Internet Wi-Fi.');return
         if self.dashboard.reader is not None:
             QtWidgets.QMessageBox.information(self,'Disconnect telemetry','Disconnect the current transport before switching Wi-Fi.');return
         interface=self.adapter.currentText();ssid=self.ssid.text().strip();password=self.password.text()

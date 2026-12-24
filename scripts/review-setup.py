@@ -31,7 +31,7 @@ def main():
         return 'ST-LINK SN : REVIEWPROBE\nDevice ID : 0x468\nFlash size : 128 KBytes\nnSWBOOT0 : 0x0\nnBOOT0 : 0x1\nnBOOT1 : 0x1\n'
     with ExitStack() as stack:
         stack.enter_context(patch.object(b,'data_root',return_value=fake))
-        w=Dashboard(argparse.Namespace(demo=False,transport='serial',baud=115200,udp_port=14551,port=None,exit_after=None,tcp_host='192.168.4.1',tcp_port=8881,packet_timeout=3))
+        w=Dashboard(argparse.Namespace(demo=False,transport='serial',baud=115200,port=None,exit_after=None,tcp_host='192.168.4.1',tcp_port=8881,packet_timeout=3))
         w.resize(1280,900);w.show();page=w.setup;w.poll_timer.stop();w.graph_timer.stop()
         stack.enter_context(patch.object(b,'Runner',return_value=run))
         stack.enter_context(patch.object(b,'tool_command',return_value=['FAKE-CUBE']))

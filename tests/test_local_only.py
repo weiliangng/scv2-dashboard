@@ -27,7 +27,7 @@ class LocalOnlyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):cls.app=QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     def window(self):
-        args=argparse.Namespace(demo=False,transport='udp',baud=115200,udp_port=14551,port=None,exit_after=None,packet_timeout=3)
+        args=argparse.Namespace(demo=False,transport='serial',baud=115200,port=None,exit_after=None,packet_timeout=3)
         return Dashboard(args)
     def test_t4_and_d2_are_versioned_and_strict(self):
         s=sample();wire='T4,'+','.join(str(s[f.name]) for f in T4_FIELDS)

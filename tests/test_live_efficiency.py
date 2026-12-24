@@ -26,8 +26,8 @@ class LiveEfficiencyTests(unittest.TestCase):
     def setUpClass(cls):cls.app=QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
     def window(self):
-        return Dashboard(argparse.Namespace(demo=False,exit_after=None,transport='udp',baud=115200,
-            port=None,udp_port=14551,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3))
+        return Dashboard(argparse.Namespace(demo=False,exit_after=None,transport='serial',baud=115200,
+            port=None,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3))
 
     def test_snapshot_is_complete_prefix_and_recording_continues(self):
         with tempfile.TemporaryDirectory() as temp:

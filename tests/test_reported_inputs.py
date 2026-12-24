@@ -66,7 +66,7 @@ class ReportedInputsTests(unittest.TestCase):
     def test_hud_keeps_request_output_and_setpoint_separate(self):
         app=QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         w=Dashboard(argparse.Namespace(demo=False,exit_after=None,transport='serial',
-            baud=115200,port=None,udp_port=14551,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3))
+            baud=115200,port=None,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3))
         try:
             for decision,request,output in itertools.product((4,5),(0,1),(0,1)):
                 s=demo_sample(1)|dict(decision=decision,feedback=3,can_link=1,held_budget_mW=90000,

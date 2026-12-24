@@ -71,8 +71,8 @@ def main():
     with tempfile.TemporaryDirectory() as temporary, \
          patch('setup_backend.data_root', return_value=Path(temporary)), \
          patch('serial.tools.list_ports.comports', return_value=[]):
-        w = Dashboard(argparse.Namespace(demo=False, transport=records[0][1], baud=115200,
-            port=None, udp_port=14551, tcp_host='192.168.4.1', tcp_port=8881,
+        w = Dashboard(argparse.Namespace(demo=False, transport='tcp' if records[0][1]=='tcp' else 'serial', baud=115200,
+            port=None, tcp_host='192.168.4.1', tcp_port=8881,
             packet_timeout=3, exit_after=None))
         w.poll_timer.stop(); w.graph_timer.stop(); w.capture_timer.stop(); w.setup.timer.stop()
         banner = QtWidgets.QLabel()
@@ -137,6 +137,9 @@ def main():
                 'session':args.session.name, 'source':records[0][1],
                 'ingress_sha256':hashlib.sha256(ingress.read_bytes()).hexdigest(),
                 'dashboard_commit':subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],text=True).strip(),
+                'dashboard_worktree_dirty':bool(subprocess.check_output(['git','-C',str(ROOT),'status','--porcelain'],text=True).strip()),
+                'dashboard_source_sha256':{str(path.relative_to(ROOT)).replace('\\','/'):hashlib.sha256(path.read_bytes()).hexdigest()
+                                           for path in sorted((ROOT/'src').glob('*.py'))},
                 'requested_interval_s':[args.start,end],
                 'actual_interval_s':[samples[0][0],samples[-1][0]],
                 'measurement_count':len(samples), 'sequence_range':[samples[0][1]['seq'],samples[-1][1]['seq']],

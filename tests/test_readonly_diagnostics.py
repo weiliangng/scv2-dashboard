@@ -35,7 +35,7 @@ class ReadonlyTests(unittest.TestCase):
 
     def test_usb_and_fragmented_wireless_match_and_dont_inflate_sample_rate(self):
         args = argparse.Namespace(demo=False, transport='tcp', baud=115200,
-                                  udp_port=14551, port=None, exit_after=None, packet_timeout=3)
+                                  port=None, exit_after=None, packet_timeout=3)
         windows = [Dashboard(args), Dashboard(args)]
         try:
             for w in windows:

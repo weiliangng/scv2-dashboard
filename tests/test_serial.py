@@ -131,7 +131,7 @@ class SerialUiTests(unittest.TestCase):
 
     def test_display_uses_reader_receipt_times_and_counts_host_discards(self):
         args = argparse.Namespace(demo=False, transport='serial', baud=115200,
-                                  udp_port=14551, port=None, exit_after=None, packet_timeout=3)
+                                  port=None, exit_after=None, packet_timeout=3)
         window = Dashboard(args)
         window.poll_timer.stop()
         window.graph_timer.stop()

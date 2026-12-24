@@ -22,10 +22,17 @@ build tag `127CEEC2`; it does not carry a complete source revision manifest.
 
 ## README/HUD guidance corrected
 
+The follow-up connection cleanup removes the live UDP receiver, selector and
+CLI options. USB serial and timestamped TCP are the two supported inputs.
+[Bridge connection instructions](BRIDGE_CONNECTION.md) now follow ESP commit
+`90e4d72`, including the generated AP SSID, password, endpoint and single-client
+restriction. Setup can join an already-programmed bridge without first
+downloading firmware; its Wi-Fi confirmation and restoration remain in place.
+
 | Previous statement | Checked behavior / replacement |
 |---|---|
 | T1-only introduction and demo screenshots | T1/T2/T3/T4 measurements and D1/D2/L1 diagnostics are accepted; screenshots now replay actual recorded T4 bytes. |
-| The latest public release may predate Setup | Current v2 contains Setup and the standalone desktop. The older object is its pinned firmware bundle, not the dashboard UI. |
+| The latest public release may predate Setup | v2 and v2.1 contain Setup and the standalone desktop. The older object is the pinned firmware bundle, not the dashboard UI. |
 | Graph redraw is 15 Hz; live plots start paused at 2 Hz | `GRAPH_REFRESH_HZ=5.0`, the checkbox says “Live plots (5 Hz)”, and it starts checked. README now matches these settings. |
 | Separate Board calibration tab and four-parameter reset/import for current firmware | Calibration is under Setup → 5 Calibrate. T4 disables referee-map file import/export and resets/checkpoints the local identifier. |
 | 50 kHz ADC/learner stream implication | `SCAP_ADC_ISR_HZ=25000`; debug records remain slow snapshots, not all ISR samples. |

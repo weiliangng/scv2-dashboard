@@ -43,7 +43,7 @@ class AdaptiveTelemetryTests(unittest.TestCase):
         self.assertNotIn('reported_gain_p_ppm',measurement_row(1,demo_sample(1)))
 
     def test_board_page_displays_reported_map_and_persistence(self):
-        args=argparse.Namespace(demo=False,exit_after=None,transport='udp',baud=115200,port=None,udp_port=14551,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3)
+        args=argparse.Namespace(demo=False,exit_after=None,transport='serial',baud=115200,port=None,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3)
         window=Dashboard(args)
         try:
             window.consume_sample(sample());page=window.adaptive

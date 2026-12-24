@@ -38,7 +38,7 @@ class LocalDebugTests(unittest.TestCase):
         for wire in ('T3,'+line,fixture()):
             self.assertEqual(WirelessRecord.parse('W1,1,100,200,0,'+wire).telemetry,wire)
     def test_usb_and_wireless_diagnostics_do_not_count_as_measurements(self):
-        args=argparse.Namespace(demo=False,transport='tcp',baud=115200,udp_port=14551,port=None,exit_after=None,packet_timeout=3)
+        args=argparse.Namespace(demo=False,transport='tcp',baud=115200,port=None,exit_after=None,packet_timeout=3)
         w=Dashboard(args)
         try:
             payload=('W1,1,100,200,0,'+fixture()+'\n').encode()

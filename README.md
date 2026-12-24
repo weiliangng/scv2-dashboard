@@ -24,20 +24,32 @@ telemetry over USB serial or the ESP32 wireless bridge. Start with **HUD**,
    `sessions/` beside the executable. Numeric readouts and recording continue
    even when you disable live plot redraws.
 
-For wireless operation, join the ESP32's configured access point first, then
-choose **Wi-Fi TCP (100 ms)** and connect to **192.168.4.1:8881**. The current
-bridge uses an AP name like `SCV2-Bridge-XXXXXX`; use the SSID/password from your
-bridge's configuration or USB boot log. Download needed files before switching
-Wi-Fi, since Internet access may pause. Wireless viewing is receive-only;
-firmware commands and calibration operations require the SCV2 USB connection.
-Use an ESP image that forwards the board's telemetry prefixes, including
-T4/D2/L1 for the current local-only firmware.
+### Connect through the ESP32 bridge
+
+The current ESP firmware creates **SCV2-Bridge-XXXXXX**, with default password
+**33013401**. Its telemetry endpoint is **192.168.4.1:8881**. Use the configured
+password if changed; the ESP USB boot log at 115200 baud prints its actual SSID.
+
+- **Windows method:** join that network in Windows Wi-Fi settings. In the
+  dashboard, select **Wi-Fi TCP (100 ms)**, host **192.168.4.1**, port **8881**,
+  and click **Connect**. Disconnect and rejoin your normal network when finished.
+- **Setup method:** while disconnected, open **Setup → 3 Connect**, list/select
+  the Wi-Fi adapter, enter the exact SSID/password, and click **Connect to bridge
+  Wi-Fi…**. Check bridge status, then connect TCP with the shared toolbar above.
+  Disconnect telemetry before choosing **Restore previous Wi-Fi** in Setup.
+  Joining an already-programmed bridge requires no firmware download.
+
+Download needed files before changing Wi-Fi, since Internet access may pause.
+Only one TCP viewer can connect. Wireless viewing is receive-only; firmware
+commands and calibration operations require SCV2 USB. Use an ESP image that
+forwards T4/D2/L1 for the current board firmware. See the
+[bridge connection guide](docs/BRIDGE_CONNECTION.md) for status checks,
+troubleshooting, custom station-mode builds and ESP source references.
 
 For a receive-only USB-to-UART adapter on the debug USART1 stream, use the serial
 source at **921600 baud, 8-N-1** and uncheck automatic USB telemetry. This debug
 stream is separate from the command UART whose status appears in the HUD.
 Confirm the physical wiring, logic voltage and common ground for your hardware.
-Legacy UDP reception is available on port 14551 for compatible old bridge images.
 
 ## HUD
 
@@ -185,7 +197,7 @@ To package the single executable and run its packaged self-test:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-dashboard-exe.ps1
 ```
 
-CLI options such as `--port`, `--transport serial|tcp|udp`, `--baud`,
+CLI options such as `--port`, `--transport serial|tcp`, `--baud`,
 `--tcp-host`, and `--tcp-port` preselect controls; click **Connect** to start.
 `--demo` uses synthetic telemetry for testing, not the recorded data shown above.
 See [detailed setup](docs/SETUP.md) and [capture checks](docs/LIVE_CAPTURE_CHECKS.md).

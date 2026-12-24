@@ -12,8 +12,7 @@ from PySide6 import QtCore, QtWidgets
 from scv2_dashboard import Dashboard, T2_FIELDS, demo_sample
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-w = Dashboard(argparse.Namespace(demo=False, transport='tcp', baud=115200, udp_port=14551,
-    port=None, exit_after=None, tcp_host='192.168.4.1', tcp_port=8881, packet_timeout=3))
+w = Dashboard(argparse.Namespace(demo=False, transport='tcp', baud=115200, port=None, exit_after=None, tcp_host='192.168.4.1', tcp_port=8881, packet_timeout=3))
 w.poll_timer.stop();w.graph_timer.stop()
 w.resize(1280,900);w.tabs.setCurrentWidget(w.setup);w.setup.stages.setCurrentRow(4)
 s = {f.name:0 for f in T2_FIELDS};s.update(demo_sample(100))

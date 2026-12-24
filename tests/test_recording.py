@@ -50,7 +50,7 @@ class SessionTests(unittest.TestCase):
     def test_recorder_overflow_is_counted_and_writer_error_is_reported(self):
         with tempfile.TemporaryDirectory() as temp:
             r=SessionRecorder(); r.start(Path(temp)/'run',{})
-            with patch.object(r.queue,'put_nowait',side_effect=queue.Full): r.record('udp',b'lost')
+            with patch.object(r.queue,'put_nowait',side_effect=queue.Full): r.record('serial',b'lost')
             r.stop()
             metadata,_=read_session(Path(temp)/'run')
             self.assertEqual(metadata['dropped_chunks'],1)

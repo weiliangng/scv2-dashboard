@@ -74,7 +74,7 @@ class CalibrationWorkflowTests(unittest.TestCase):
 
     def setUp(self):
         args = argparse.Namespace(demo=False, exit_after=None, transport='serial', baud=115200,
-                                  port=None, udp_port=14551, tcp_host='127.0.0.1', tcp_port=8881,
+                                  port=None, tcp_host='127.0.0.1', tcp_port=8881,
                                   packet_timeout=3)
         self.window = Dashboard(args)
         self.window.poll_timer.stop()

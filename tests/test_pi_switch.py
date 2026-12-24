@@ -12,7 +12,7 @@ class PiSwitchTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):cls.app=QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     def test_commands_and_board_reported_state(self):
-        w=Dashboard(argparse.Namespace(demo=False,exit_after=None,transport='serial',baud=115200,port=None,udp_port=14551,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3))
+        w=Dashboard(argparse.Namespace(demo=False,exit_after=None,transport='serial',baud=115200,port=None,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3))
         try:
             p=w.adaptive;s={f.name:0 for f in T2_FIELDS};s.update(demo_sample(1));s.update(learn_flags=768,algo=2,controller_ms=10)
             w.consume_sample(s)

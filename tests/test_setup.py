@@ -181,9 +181,23 @@ class SetupUiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):cls.app=QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
+    def test_join_existing_bridge_does_not_require_firmware_downloads(self):
+        with tempfile.TemporaryDirectory() as folder,patch.object(b,'data_root',return_value=Path(folder)):
+            w=Dashboard(argparse.Namespace(demo=False,exit_after=None,transport='tcp',baud=115200,
+                port=None,tcp_host='192.168.4.1',tcp_port=8881,packet_timeout=3))
+            try:
+                page=w.setup
+                self.assertEqual(page.images,{})
+                page.adapter.setEditText('Wi-Fi');page.ssid.setText('SCV2-Bridge-ABCDEF')
+                with patch('setup_page.QtWidgets.QMessageBox.question',return_value=QtWidgets.QMessageBox.StandardButton.Yes) as confirm,patch.object(page,'start') as start:
+                    page.join_wifi()
+                confirm.assert_called_once()
+                self.assertEqual(start.call_args.args[0],'Join bridge Wi-Fi')
+            finally:w.close();self.app.processEvents()
+
     def test_single_calibration_page_guarded_programming_and_stale_display(self):
         with tempfile.TemporaryDirectory() as folder,patch.object(b,'data_root',return_value=Path(folder)):
-            args=argparse.Namespace(demo=False,exit_after=None,transport='tcp',baud=115200,port=None,udp_port=14551,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3)
+            args=argparse.Namespace(demo=False,exit_after=None,transport='tcp',baud=115200,port=None,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3)
             w=Dashboard(args)
             try:
                 page=w.setup
@@ -200,7 +214,7 @@ class SetupUiTests(unittest.TestCase):
         esp=SimpleNamespace(device='COM5',description='ESP USB',vid=0x10c4,pid=0xea60)
         stm=SimpleNamespace(device='COM8',description='STM32 USB',vid=0x0483,pid=0x5740)
         with tempfile.TemporaryDirectory() as folder,patch.object(b,'data_root',return_value=Path(folder)),patch('scv2_dashboard.list_ports.comports',return_value=[esp,stm]) as ports:
-            args=argparse.Namespace(demo=False,exit_after=None,transport='serial',baud=115200,port=None,udp_port=14551,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3)
+            args=argparse.Namespace(demo=False,exit_after=None,transport='serial',baud=115200,port=None,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3)
             w=Dashboard(args)
             try:
                 self.assertEqual(w.selected_port(),'COM8')

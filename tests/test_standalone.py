@@ -26,7 +26,7 @@ from scv2_dashboard import Dashboard
 import argparse
 app=QtWidgets.QApplication([])
 w=Dashboard(argparse.Namespace(demo=False, exit_after=None, transport='serial',
-    baud=115200, port=None, udp_port=14551, tcp_host='127.0.0.1', tcp_port=8881, packet_timeout=3))
+    baud=115200, port=None, tcp_host='127.0.0.1', tcp_port=8881, packet_timeout=3))
 try:
     assert [w.tabs.tabText(i) for i in range(w.tabs.count())] == ['HUD','Setup','Readouts','Graphs','USB CLI','LT8708 debug']
     assert not hasattr(w, 'lab')

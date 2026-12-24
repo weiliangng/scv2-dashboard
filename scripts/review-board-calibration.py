@@ -22,7 +22,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     window = Dashboard(argparse.Namespace(demo=False, exit_after=None, transport='serial', baud=115200,
-        port=None, udp_port=14551, tcp_host='127.0.0.1', tcp_port=8881, packet_timeout=3))
+        port=None, tcp_host='127.0.0.1', tcp_port=8881, packet_timeout=3))
     window.resize(1280, 900)
     window.tabs.setCurrentWidget(window.setup);window.setup.stages.setCurrentRow(4)
     window.show(); app.processEvents()

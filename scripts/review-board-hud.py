@@ -15,7 +15,7 @@ from scv2_dashboard import Dashboard,T2_FIELDS,demo_sample
 def main():
     app=QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     w=Dashboard(argparse.Namespace(demo=False,transport='tcp',baud=115200,port=None,
-        udp_port=14551,tcp_host='192.168.4.1',tcp_port=8881,packet_timeout=3,exit_after=None))
+        tcp_host='192.168.4.1',tcp_port=8881,packet_timeout=3,exit_after=None))
     w.poll_timer.stop();w.graph_timer.stop();w.resize(1280,900)
     w.tabs.setCurrentWidget(w.hud_page);w.show();app.processEvents()
     out=ROOT/'.build/board-hud-review';out.mkdir(parents=True,exist_ok=True)

@@ -41,7 +41,6 @@ class CaptureController:
         if not directory:
             return
         endpoint = (f'{self.dashboard.tcp_host.text()}:{self.dashboard.tcp_port.value()}' if self.dashboard.using_tcp()
-                    else f'UDP :{self.dashboard.udp_port.value()}' if self.dashboard.using_udp()
                     else self.dashboard.selected_port())
         try:
             self.start(directory, endpoint)

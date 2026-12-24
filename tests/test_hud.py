@@ -140,7 +140,7 @@ class HudUiTests(unittest.TestCase):
 
     def test_dashboard_stream_integration(self):
         args = argparse.Namespace(demo=False, transport="serial", baud=115200,
-                                  udp_port=14551, port=None, exit_after=None, packet_timeout=3)
+                                  port=None, exit_after=None, packet_timeout=3)
         window = Dashboard(args)
         window.poll_timer.stop()
         window.graph_timer.stop()

@@ -426,42 +426,6 @@ class SerialReader(threading.Thread):
                         pass
 
 
-class UdpReader(threading.Thread):
-    """Receive raw UART bridge datagrams by binding a local UDP port only."""
-
-    def __init__(self, port: int, events: queue.Queue) -> None:
-        super().__init__(name="scv2-udp-reader", daemon=True)
-        self.port, self.events = port, events
-        self.stop_requested = threading.Event()
-        self.capture = None
-        self._socket: socket.socket | None = None
-
-    def stop(self) -> None:
-        self.stop_requested.set()
-
-    def run(self) -> None:
-        try:
-            self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            self._socket.bind(("", self.port))
-            self._socket.settimeout(0.2)
-            if self.capture is not None: self.capture.record("udp",event="connect")
-            self.events.put(("connected", f"UDP :{self.port}"))
-            while not self.stop_requested.is_set():
-                try:
-                    raw, sender = self._socket.recvfrom(65_535)
-                except TimeoutError:
-                    continue
-                if self.capture is not None: self.capture.record("udp",raw)
-                self.events.put(("packet", raw, sender))
-        except OSError as exc:
-            self.events.put(("error", str(exc)))
-        finally:
-            if self._socket is not None:
-                self._socket.close()
-            self.events.put(("disconnected", f"UDP :{self.port}"))
-
-
 class TcpReader(threading.Thread):
     """Receive-only W1 stream, reconnecting without joining separate byte streams."""
 
@@ -564,6 +528,8 @@ class StatusCard(QtWidgets.QFrame):
 class Dashboard(QtWidgets.QMainWindow):
     def __init__(self, args: argparse.Namespace) -> None:
         super().__init__()
+        if args.transport not in ('serial', 'tcp'):
+            raise ValueError('Supported transports are USB serial and Wi-Fi TCP')
         self.args = args
         # Offscreen Windows sessions can otherwise resolve "Sans Serif" to a
         # missing font. Register the installed system font for reproducible UI QA.
@@ -577,7 +543,7 @@ class Dashboard(QtWidgets.QMainWindow):
             if families:
                 app.setFont(QtGui.QFont(families[0], 9))
         self.events: queue.Queue = queue.Queue(maxsize=2000)
-        self.reader: SerialReader | UdpReader | TcpReader | None = None
+        self.reader: SerialReader | TcpReader | None = None
         self.stream_parser = NewlineStreamParser()
         self.wireless_timeline = WirelessTimeline()
         self.tcp_link_up = False
@@ -646,7 +612,6 @@ class Dashboard(QtWidgets.QMainWindow):
         controls = QtWidgets.QHBoxLayout()
         self.transport_combo = QtWidgets.QComboBox()
         self.transport_combo.addItem("USB serial", "serial")
-        self.transport_combo.addItem("UDP listener", "udp")
         self.transport_combo.addItem("Wi-Fi TCP (100 ms)", "tcp")
         self.transport_combo.setCurrentIndex(self.transport_combo.findData(self.args.transport))
         self.transport_combo.currentIndexChanged.connect(self.update_transport_controls)
@@ -655,9 +620,6 @@ class Dashboard(QtWidgets.QMainWindow):
         self.baud = QtWidgets.QSpinBox()
         self.baud.setRange(1200, 2_000_000)
         self.baud.setValue(self.args.baud)
-        self.udp_port = QtWidgets.QSpinBox()
-        self.udp_port.setRange(1, 65_535)
-        self.udp_port.setValue(self.args.udp_port)
         self.tcp_host = QtWidgets.QLineEdit(getattr(self.args, "tcp_host", "192.168.4.1"))
         self.tcp_host.setPlaceholderText("ESP address")
         self.tcp_host.setMaximumWidth(160)
@@ -675,7 +637,7 @@ class Dashboard(QtWidgets.QMainWindow):
         self.packet_status = QtWidgets.QLabel("Not receiving")
         self.packet_status.setStyleSheet("font-weight: 700; color: #64748b;")
         self.data_rate = QtWidgets.QLabel("Data: 0 Hz")
-        self.data_rate.setToolTip("TCP: received sample rate over ESP capture time. Serial/UDP: records received in the preceding PC second.")
+        self.data_rate.setToolTip("TCP: received sample rate over ESP capture time. Serial: records received in the preceding PC second.")
         self.data_rate.setStyleSheet("font-weight: 700; color: #1d4ed8;")
         controls.addWidget(QtWidgets.QLabel("Source"))
         controls.addWidget(self.transport_combo)
@@ -685,9 +647,6 @@ class Dashboard(QtWidgets.QMainWindow):
         self.baud_label = QtWidgets.QLabel("Baud")
         controls.addWidget(self.baud_label)
         controls.addWidget(self.baud)
-        self.udp_label = QtWidgets.QLabel("UDP port")
-        controls.addWidget(self.udp_label)
-        controls.addWidget(self.udp_port)
         self.tcp_label = QtWidgets.QLabel("ESP host / port")
         controls.addWidget(self.tcp_label)
         controls.addWidget(self.tcp_host)
@@ -773,16 +732,12 @@ class Dashboard(QtWidgets.QMainWindow):
         if path is not None:
             QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(path)))
 
-    def using_udp(self) -> bool:
-        return self.transport_combo.currentData() == "udp"
-
     def using_tcp(self) -> bool:
         return self.transport_combo.currentData() == "tcp"
 
     def update_transport_controls(self) -> None:
-        udp = self.using_udp()
         tcp = self.using_tcp()
-        network = udp or tcp
+        network = tcp
         connected = self.reader is not None
         self.port_combo.setEnabled(not network and not connected)
         self.baud.setEnabled(not network and not connected)
@@ -791,9 +746,6 @@ class Dashboard(QtWidgets.QMainWindow):
         for widget in (self.serial_port_label, self.port_combo, self.baud_label, self.baud,
                        self.refresh_button, self.auto_telemetry):
             widget.setVisible(not network)
-        self.udp_port.setEnabled(udp and not connected)
-        self.udp_label.setVisible(udp)
-        self.udp_port.setVisible(udp)
         for widget in (self.tcp_label, self.tcp_host, self.tcp_port):
             widget.setVisible(tcp)
             widget.setEnabled(not connected)
@@ -1079,9 +1031,6 @@ class Dashboard(QtWidgets.QMainWindow):
                 return
             self.reader = TcpReader(host, self.tcp_port.value(), self.events, self.args.packet_timeout)
             self.connection.setText(f"Connecting to {host}:{self.tcp_port.value()}…")
-        elif self.using_udp():
-            self.reader = UdpReader(self.udp_port.value(), self.events)
-            self.connection.setText(f"Binding UDP :{self.udp_port.value()}…")
         else:
             port = self.selected_port()
             if not port:
@@ -1091,7 +1040,7 @@ class Dashboard(QtWidgets.QMainWindow):
             self.connection.setText(f"Connecting to {port}…")
         try:
             endpoint=(f'{self.tcp_host.text()}:{self.tcp_port.value()}' if self.using_tcp() else
-                      f'UDP :{self.udp_port.value()}' if self.using_udp() else self.selected_port())
+                      self.selected_port())
             self.recordings.begin_live_capture(endpoint)
         except (OSError,ValueError) as exc:
             self.reader=None
@@ -1527,8 +1476,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", help="COM port to open, for example COM8")
     parser.add_argument("--baud", type=int, default=115200)
-    parser.add_argument("--transport", choices=("serial", "udp", "tcp"), default="serial", help="Initial input source")
-    parser.add_argument("--udp-port", type=int, default=14551, help="Local UDP port to bind when using the UDP listener")
+    parser.add_argument("--transport", choices=("serial", "tcp"), default="serial", help="Initial input source")
     parser.add_argument("--tcp-host", default="192.168.4.1", help="ESP bridge address")
     parser.add_argument("--tcp-port", type=int, default=8881, help="ESP timestamped UART1 TCP port")
     parser.add_argument("--packet-timeout", type=float, default=3.0, help="Seconds without a packet before showing a timeout")
@@ -1536,8 +1484,6 @@ def main() -> int:
     parser.add_argument("--exit-after", type=float, help="Close automatically after this many seconds (test helper)")
     parser.add_argument("--self-test", action="store_true", help="Validate CSV parsing and display rules, then exit")
     args = parser.parse_args()
-    if not 1 <= args.udp_port <= 65_535:
-        parser.error("--udp-port must be between 1 and 65535")
     if not 1 <= args.tcp_port <= 65_535:
         parser.error("--tcp-port must be between 1 and 65535")
     if args.packet_timeout <= 0:

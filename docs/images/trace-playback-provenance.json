@@ -5,7 +5,27 @@
   "session": "scv2-20261224-233845-918574",
   "source": "serial",
   "ingress_sha256": "dd72ca42af0f7ee2feeb391c816ba04095f995a605b2edc81e34d1c668201ee2",
-  "dashboard_commit": "2aae6954e4db05bbbb248763e92fbf8d5f412a1c",
+  "dashboard_commit": "a3d9ebe9adc8c4438889503dd4c090d063295dc9",
+  "dashboard_worktree_dirty": true,
+  "dashboard_source_sha256": {
+    "src/adaptive_page.py": "925d39457e7c46c77e29c226357eafdb1a3635770eec96b491be8ddcee3c5ab5",
+    "src/board_calibration.py": "47422e726f81582ae662c6a3efda47c8d6664ec842117d3f35fc1a0f1988706a",
+    "src/board_hud.py": "0b1bf1367fb7ea0e6ce1b3a300f2ff1af08aa90b10669e281b48115b6ce53451",
+    "src/can_status.py": "6712d6a75952484b9ed9941b36001828a488c45bb1cd8c3dc9565d3827d076ac",
+    "src/capture_controller.py": "cb775a43f24fbf472a566132be851fa2f0f75c4b8f5fe5222feb438868218278",
+    "src/hud.py": "12d970ba139036ef22f02cec3a393122b2c228c850d2134eff65695ba9b4ae1f",
+    "src/hud_config.py": "1aef8378aba735a033e8ae274af09aafbc1a3eab2117e681db9ab5f25432c450",
+    "src/lt8708_debug.py": "69a802b4bf54f0c2acf7eddffd86b51a3444a593f62ec3a1c13c89b77adfd7cc",
+    "src/readonly_diagnostics.py": "6bd335028fc2fa8cf551394f1c27c5d968a57106daa582a8efe0daf8a1bff125",
+    "src/scv2_dashboard.py": "586b8d3ee4e06245334317f87d164f27b44e32d1cd89674b41c6c5d70c93edef",
+    "src/session_capture.py": "5a21a3848b810a8ee22d4a47b7d1063fd47b908bcf98790dd4e054615263aaba",
+    "src/setup_backend.py": "0c5c33e3548f9fe29b61048b79ead45021deb9b603181d619bb1f9901ef33b97",
+    "src/setup_page.py": "42d6ccc1d78277172c104a3d7978e59da421474e460cec3da7123544a90e5509",
+    "src/setup_state.py": "be908989a2d306050cefc0f249756bb03cd6b926e57372b8f9f731f2a9ee370a",
+    "src/setup_wifi.py": "b0545bcb6f7818a9f11fcbbbe90fd8390a8c4e675ad74fa733f6bcd7b84950ea",
+    "src/telemetry_schema.py": "acca7fe8c53de5342a61334307a4cbc6b527fd3859d3c9afb1e9dcbd41090482",
+    "src/wireless.py": "ef4fd3c72bce58f94a65a7730f07e43acfe4643dbcd833b4b96c351f39f13350"
+  },
   "requested_interval_s": [
     150.0,
     179.0

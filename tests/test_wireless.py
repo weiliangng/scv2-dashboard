@@ -64,7 +64,7 @@ class WirelessUiTests(unittest.TestCase):
 
     def setUp(self):
         args = argparse.Namespace(demo=False, transport="tcp", baud=115200,
-                                  udp_port=14551, port=None, exit_after=None, packet_timeout=3)
+                                  port=None, exit_after=None, packet_timeout=3)
         self.window = Dashboard(args)
         self.window.poll_timer.stop()
         self.window.graph_timer.stop()

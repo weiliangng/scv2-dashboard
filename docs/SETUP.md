@@ -6,8 +6,10 @@ hardware qualification and diagnostic limitations.
 
 ## Guided bring-up
 
-1. **Prepare:** download/verify the paired firmware. The bundled manifest pins
-   exact tested bytes by immutable GitHub commit URLs and SHA-256. Check installed
+1. **Prepare:** for programming, download/verify an intentionally matched firmware
+   pair. The bundled manifest still pins the older bringup-2026-12-09 T2/D1 pair,
+   not the current T4/D2/L1 pair. It pins exact bytes by immutable GitHub commit
+   URLs and SHA-256. Check installed
    CubeProgrammer and esptool; browse to tools if discovery misses them. ST's
    installer handles its own license/driver steps. The optional esptool action
    downloads the pinned official standalone 4.11.0 Windows archive, verifies it,
@@ -20,8 +22,9 @@ hardware qualification and diagnostic limitations.
    replacement acknowledgement. No mass erase, read-unprotect or eFuse operation.
 3. **Connect:** use the existing toolbar (USB serial, or Wi-Fi TCP
    `192.168.4.1:8881`). Optional Wi-Fi switching asks first, remembers the current
-   user profile and provides **Restore previous Wi-Fi**. Download firmware before
-   leaving Internet Wi-Fi. Manual connection works when Windows denies location
+   user profile and provides **Restore previous Wi-Fi**. Download needed files
+   before leaving Internet Wi-Fi if you plan to program later; viewing an
+   already-programmed bridge requires no download. Manual connection works when Windows denies location
    access or uses localized netsh output. **Check bridge status** is a snapshot;
    repeat it when it ages. Pairing explicitly records bridge ID → STM32 UID.
 4. **Check board:** open the shared **HUD** board instruments. The image is the
@@ -29,13 +32,13 @@ hardware qualification and diagnostic limitations.
    details; keyboard arrows + Enter also work. Fresh UART power+energy still has priority
    over CAN; Setup displays the firmware's decision. CAN link evidence without
    power/energy packets is amber. Missing telemetry makes measured ports grey.
-5. **Calibrate:** the existing calibration page lives here, without a duplicate
-   tab/connection. Four parameters and firmware evidence are visible over USB
-   and read-only Wi-Fi. Reset, local map import/export and board checkpoint
-   commands remain USB-only. The host stability heuristic requires 20 sampled
-   qualifying updates per direction, gain eligibility, small gain/offset ranges
-   and a residual/uncertainty check. It is **not an accuracy certificate**.
-   Review a separate load run and export the report with complete raw ingress.
+5. **Calibrate:** the calibration page lives here and shares the main connection.
+   Current T4 firmware shows PI/local identifier and checkpoint state; historical
+   referee-map import/export is disabled. Reset/checkpoint commands require USB
+   and the firmware's eligibility conditions. Historical T2 firmware retains its
+   four-parameter map/evidence display and host stability heuristic. Neither
+   stability nor idle parameters certify accuracy. Review a separate load run
+   and export the report with complete raw ingress.
 
 Tool preferences, downloads, programmer backups and pairing records live under
 `%LOCALAPPDATA%\SCV2`; raw live sessions retain the existing `sessions` location
@@ -45,13 +48,15 @@ next launch offers restoration. On close you can return to Connect to restore,
 or explicitly keep the current network and retain the recovery record.
 
 Only one live transport is open, so USB/Wi-Fi do not double-count observations.
-Firmware cumulative counts are not individual regression records. D1/T2 are
+Firmware cumulative counts are not individual regression records. Diagnostics are
 logged in full, but the firmware does not yet emit accepted-window regressors;
 the report explicitly records that limitation. It does not reconstruct missing
 observations. Idle time and flat parameters without gain eligibility never
-produce a completion claim. Graphs remain paused by default and draw at 2 Hz.
+produce a completion claim. Live graphs start enabled and redraw at 5 Hz;
+recording continues independently of redraws.
 
-The Setup controls were exercised with fake programmers and real verified
+The following historical bringup-2026-12-09 validation used the older firmware
+pair; it is not qualification of new images. The Setup controls were exercised with fake programmers and real verified
 images; public downloads, official helper provisioning and tool version checks
 also pass. A real, already-programmed STM32 completed inspect/backup/program/
 verify/reconnect through Setup with the same UID, boot settings, all four map
@@ -124,8 +129,7 @@ Useful source options include:
 ```text
 --port COM8
 --baud 115200
---transport serial|udp|tcp
---udp-port 14551
+--transport serial|tcp
 --tcp-host 192.168.4.1
 --tcp-port 8881
 --packet-timeout 3.0
@@ -164,22 +168,32 @@ before disconnecting.
 The dashboard must not be used to infer the MCU pin, signal voltage, or ground
 connection. Those are hardware/firmware-owned facts.
 
-### Learned calibration over USB
+### Calibration over USB
 
-Learned-map reset and local save/load are available in **Board calibration →
-Calibration...** over the board's USB COM connection only. Reset/load require
-the DC bus off, clear prior learning history, and verify a durable board save.
-See [the calibration workflow](../README.md#board-calibration) for local-file,
-backup and checkpoint behavior.
+Open **Setup → 5 Calibrate** over the board's USB COM connection. Current T4
+firmware exposes local identifier reset/checkpoint operations; historical
+referee-map file import/export is disabled. Reset requires UVLO and SWEN off;
+saving is queued and subject to firmware eligibility checks. Verify checkpoint
+completion rather than treating a queued response as a durable save. See the
+[firmware/version notes](../README.md#technical-tools-and-firmware-versions)
+and [consistency review](SCV2_CONSISTENCY_REVIEW.md).
 
 ### ESP Serial Bridge TCP (100 ms batches)
 
-1. Build/flash the bridge's `SCV2_WIRELESS_TCP` firmware and join its Wi-Fi
-   access point. The older prebuilt UDP firmware does not emit `W1` timestamps.
+1. Use a bridge already programmed with the SCV2 timestamped TCP firmware.
+   Join **SCV2-Bridge-XXXXXX** in Windows Wi-Fi settings (default password
+   **33013401**, unless changed), or use **Setup → 3 Connect** to list/select
+   the adapter, enter the exact SSID/password and connect to bridge Wi-Fi.
+   No firmware download is required just to join an already-programmed bridge.
 2. Select **Wi-Fi TCP (100 ms)**, host `192.168.4.1`, port `8881` (or the
    configured bridge endpoint).
 3. Select **Connect**. The dashboard automatically reconnects after a dropped
    connection or the receive timeout. Only one TCP viewer is supported.
+4. Disconnect telemetry before changing networks. If you used the Setup helper,
+   choose **Restore previous Wi-Fi** there; otherwise rejoin through Windows.
+
+See [bridge connection methods and checks](BRIDGE_CONNECTION.md) for the ESP
+source defaults, USB SSID discovery, read-only HTTP status and custom station mode.
 
 Graphs use only ESP capture timestamps, retaining all roughly 10 ms samples
 inside each 100 ms batch. The HUD and cards refresh with the latest batch.
@@ -188,17 +202,6 @@ ESP queue age and drops/errors. The **gaps** indicator uses `T1.seq`.
 
 **Receiving** confirms arriving telemetry, not its absolute age. PC time only
 drives watchdogs. Wireless remains receive-only; USB CLI stays on USB.
-
-### ESP Serial Bridge UDP (legacy firmware)
-
-1. Configure the bridge to forward the required UART stream to this PC.
-2. Select **UDP listener** and the configured local port; the current UART1
-   convention is `14551`.
-3. Select **Connect** and allow the application through Windows Firewall for
-   the appropriate network profile if prompted.
-
-The dashboard binds and listens. It performs no discovery, sends no reply, and
-reassembles newline-delimited records across arbitrary datagram boundaries.
 
 ## USB CLI tab
 
@@ -304,13 +307,6 @@ PC load. If both stall, compare dashboard reconnect, USB reconnect, and board
 reset separately before restarting Windows. Record which action restores the
 stream, any driver errors, and the counter changes. A Windows restart alone
 does not isolate the driver because it also restarts Python and the USB session.
-
-### UDP receives nothing
-
-- Confirm the bridge targets this PC's address and the selected UDP port.
-- Ensure no other application has bound the port.
-- Check the Windows Firewall network profile.
-- Confirm the bridge and PC are on the intended network.
 
 ### TCP reconnects or reports that W1 firmware is required
 

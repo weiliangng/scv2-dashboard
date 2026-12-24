@@ -9,7 +9,7 @@ T2 with 21 values at approximately 1 Hz: build/UID/reset identity, evidence coun
 weighted means/spreads, gain eligibility, last-attempt uncertainty/residual/weight
 and configured learning thresholds. The parser is `src/readonly_diagnostics.py`.
 T1 and T2 field contracts are unchanged. D1 is accepted raw or inside W1, shown
-on Board calibration, and retained in `ingress.jsonl`; the T1/T2 CSV exports do
+under Setup → 5 Calibrate, and retained in `ingress.jsonl`; the T1/T2 CSV exports do
 not add D1 columns. D1 never counts toward sample Hz or refreshes HUD measurement
 freshness. Eligibility is not a settled/accurate flag. Old firmware without D1
 continues to show its T2 map, with evidence marked unavailable.
@@ -90,7 +90,7 @@ the map coherently published to the fast ISR. Integers are truncated when scaled
 RAM publications; checkpoint generation counts successful saves and survives
 reboots. They are different counters.
 
-The Board calibration tab displays reported data, including persistence state.
+Setup → 5 Calibrate displays reported data, including persistence state.
 T1 sources remain supported and show calibration as not reported. Raw sessions
 preserve the full record; measurement CSV adds `reported_<field>` T2 columns
 in these wire units. Graphs/HUD show the reported untrimmed input budget and keep the reported
@@ -123,7 +123,7 @@ discarded on client attach or abandoning a connection is not counted there;
 `T1.seq` gaps are the end-to-end indicator when sequence continuity exists.
 
 The nested `T1` record has exactly the existing schema. Only TCP requires `W1`;
-USB, direct serial and legacy UDP still use unwrapped `T1`.
+USB and direct serial use unwrapped telemetry records.
 
 The dashboard subtracts the first capture timestamp using integer arithmetic,
 then converts microseconds to seconds. Graph spacing and **ESP: … Hz** depend
@@ -181,12 +181,9 @@ USB/Wi-Fi telemetry watchdog; expired telemetry makes CAN state unknown.
 - USB CDC: conventional host setting 115200 baud, bidirectional.
 - SCV2 USART1: 921600 baud, 8-N-1, always-on telemetry, receive-only client.
 - ESP Serial Bridge UART1: 921600 baud, timestamped TCP port 8881, 100 ms batches.
-- Legacy ESP Serial Bridge firmware: raw UDP port 14551.
 - TCP receiver: connects to the selected bridge host and port, sends no UART
   commands, retries after 500 ms, and reconnects after the packet timeout
   (default 3 seconds) without received bytes.
-- UDP receiver: binds all local interfaces, performs no discovery, and sends no
-  reply.
 
 The original firmware contract is maintained in the
 [SCV2 firmware repository](https://github.com/weiliangng/scv2).
