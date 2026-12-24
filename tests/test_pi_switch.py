@@ -32,6 +32,23 @@ class PiSwitchTests(unittest.TestCase):
             s['learn_flags']=768;w.consume_sample(s);w.board_calibration.pending={};w.update_transport_controls()
             self.assertFalse(p.pi_button.isEnabled());w.board_calibration.pending=None
             p.sample_at-=3;p._update_actions();self.assertFalse(p.pi_button.isEnabled())
+            s.update(learn_flags=768,controller_ms=40);w.consume_sample(s);w.update_transport_controls()
+            self.assertTrue(p.pi_button.isEnabled());p.pi_button.click()
+            self.assertEqual(commands[-1],'learn pi off')
+            w.events.put(('command_result','learn pi off','','timed out'));w.poll_events()
+            self.assertIn('PI ON',p.pi_button.text());self.assertFalse(w.cli_busy)
+            self.assertTrue(p.pi_button.isEnabled())
+        finally:w.reader=None;w.close();self.app.processEvents()
+
+    def test_playback_disables_pi_control_without_a_live_reader(self):
+        w=Dashboard(argparse.Namespace(demo=False,exit_after=None,transport='serial',baud=115200,port=None,udp_port=14551,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3))
+        try:
+            p=w.adaptive;s={f.name:0 for f in T2_FIELDS};s.update(demo_sample(1));s.update(learn_flags=768,algo=2,controller_ms=10)
+            w.consume_sample(s);p.set_command_enabled(True)
+            self.assertTrue(p.pi_button.isEnabled())
+            w.lab.decoded=[{'receipt_s':0.0}];w.lab.toggle_play()
+            self.assertTrue(w.lab.playing);self.assertFalse(p.pi_button.isEnabled())
+            w.lab.playing=False
         finally:w.reader=None;w.close();self.app.processEvents()
 
 if __name__=='__main__':unittest.main()

@@ -4,6 +4,7 @@ import time
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 from readonly_diagnostics import evidence_text
+from can_status import can_status, feedback_text, FEEDBACK_NAMES
 
 
 class AdaptivePage(QtWidgets.QWidget):
@@ -29,7 +30,7 @@ class AdaptivePage(QtWidgets.QWidget):
         self.pi_button=QtWidgets.QPushButton('PI: not reported')
         self.pi_button.setToolTip('Toggle board PI correction. Learning stays active; integral resets. Defaults on after board reset.')
         self.pi_button.setEnabled(False)
-        if pi_callback is not None:self.pi_button.clicked.connect(pi_callback)
+        if pi_callback is not None:self.pi_button.clicked.connect(lambda:pi_callback())
         bar.addWidget(self.pi_button)
         self.calibration_menu=QtWidgets.QToolButton();self.calibration_menu.setText('Calibration...')
         self.calibration_menu.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -121,7 +122,8 @@ class AdaptivePage(QtWidgets.QWidget):
             flags=s['learn_flags']
             self.title.setText('Referee PI and local-model checkpoint')
             self.values['link'].setText('HEALTHY' if s['can_link'] else 'DOWN / NO LINK')
-            self.values['feedback'].setText(str(s['feedback']))
+            self.values['link'].setToolTip(can_status(s).detail)
+            self.values['feedback'].setText(feedback_text(s['feedback']))
             self.values['budget'].setText(f"{s['held_budget_mW']/1000:.1f} W")
             self.values['pi'].setText(f"{s['pi_trim_mW']/1000:+.2f} / {s['pi_z_mW']/1000:+.2f} W")
             state='SAVE FAILED' if flags&32 else 'Save queued' if flags&8 else 'Dirty / pending' if flags&2 else 'Saved' if s['checkpoint_gen'] else 'Not saved'
@@ -136,7 +138,7 @@ class AdaptivePage(QtWidgets.QWidget):
             return
         self.reset.setText('Reset learned calibration and history')
         flags=s['learn_flags'];phase=s['feedback']
-        names=('Link/source unavailable','Fresh feedback','Startup default','Packets missing: holding budget','Energy intentionally disabled','Command explicitly disabled')
+        names=FEEDBACK_NAMES
         self.values['link'].setText('HEALTHY' if s['can_link'] else 'DOWN / NO LINK')
         self.values['feedback'].setText(names[phase] if phase<len(names) else str(phase))
         self.values['budget'].setText(f"{s['held_budget_mW']/1000:.1f} W")

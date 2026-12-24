@@ -319,6 +319,7 @@ class TestLab(QtWidgets.QWidget):
             self.dashboard.clear_graph_history(); self.dashboard.hud_page.reset()
         self.playing=not self.playing
         if self.playing:
+            self.dashboard.adaptive.set_command_enabled(False)
             self.play_wall=time.monotonic(); self.play_receipt=self.decoded[self.play_index]['receipt_s']
 
     def play_tick(self):

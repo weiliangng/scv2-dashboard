@@ -1002,21 +1002,27 @@ class Dashboard(QtWidgets.QMainWindow):
             return
         if not self.usb_calibration_available() or self.cli_busy or self.board_calibration.busy:
             return
-        self.cli_busy = True
         self.command_input.clear()
         self.command_input.setEnabled(False)
         self.command_button.setEnabled(False)
+        self._send_cli_command(command)
+
+    def _send_cli_command(self, command):
+        self.cli_busy = True
         self.command_hint.setText(f"Running: {command}")
         self.reader.submit_command(command)
         self.update_transport_controls()
 
     def toggle_pi(self):
-        if (not self.usb_calibration_available() or self.cli_busy or self.board_calibration.busy
-                or not self.adaptive.sample_fresh() or not self.adaptive.sample.get('learn_flags',0)&256):
+        if not self.usb_calibration_available() or self.cli_busy or self.board_calibration.busy:
             return
-        enabled=bool(self.adaptive.sample['learn_flags']&512)
-        self.command_input.setText('learn pi '+('off' if enabled else 'on'))
-        self.send_command()
+        sample = self.adaptive.sample
+        flags = sample.get('learn_flags', 0)
+        if not self.adaptive.sample_fresh() or not flags & 256:
+            return
+        # Command the opposite of the board-reported state; the button text is
+        # updated only from subsequent T2/T4 telemetry.
+        self._send_cli_command('learn pi ' + ('off' if flags & 512 else 'on'))
 
     def usb_calibration_available(self):
         setup_busy=hasattr(self,'setup') and self.setup.job is not None

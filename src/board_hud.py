@@ -5,6 +5,7 @@ import math
 
 from PySide6 import QtCore, QtGui, QtWidgets
 from setup_backend import resource
+from can_status import can_status
 from setup_state import board_state, transport_states, source_text, GREY, GREEN, RED, AMBER, BLUE
 
 INK='#e5edf6';MUTED='#91a3b8';TRACK='#283749';PANEL='#111722'
@@ -162,7 +163,7 @@ class BoardInstruments(QtWidgets.QWidget):
         for key,name in (('can','CAN'),('uart','UART'),('usb','USB COM'),('esp','WI-FI')):
             color,text,tip=self.states[key]
             if key=='can':
-                short=('P/E FRESH' if color==GREEN else 'PACKETS MISSING' if color==AMBER else ('NO LINK' if fresh else 'UNKNOWN'))
+                short=can_status(s,fresh).short
             elif key=='uart':
                 short=('SELECTED' if color==GREEN else 'STANDBY' if color==GREY and fresh else ('NO SOURCE' if fresh else 'UNKNOWN'))
             elif key=='usb':

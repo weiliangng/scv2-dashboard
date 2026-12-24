@@ -169,6 +169,15 @@ The dashboard does not locally restrict firmware commands. Commands including
 
 ## Transport values
 
+CAN status uses firmware-reported `can_link`, command validity/freshness flags,
+and `feedback` when CAN is selected. The firmware currently uses 200 ms for
+RX/ACK link evidence and 300 ms for command freshness; the dashboard does not
+duplicate these thresholds or infer loss from `cmd_age_ms`. Healthy CAN and
+usable power/energy feedback are separate: startup, held budget, energy sentinel
+and explicit disable receive distinct labels. Legacy T1 exposes RX activity
+only, not ACK-based link health. The PC `--packet-timeout` is independently a
+USB/Wi-Fi telemetry watchdog; expired telemetry makes CAN state unknown.
+
 - USB CDC: conventional host setting 115200 baud, bidirectional.
 - SCV2 USART1: 921600 baud, 8-N-1, always-on telemetry, receive-only client.
 - ESP Serial Bridge UART1: 921600 baud, timestamped TCP port 8881, 100 ms batches.
