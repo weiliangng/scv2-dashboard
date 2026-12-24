@@ -48,7 +48,7 @@ class LocalDebugTests(unittest.TestCase):
             self.assertEqual(len(w.data_sample_times),0)
         finally:w.close()
     def test_export_preserves_power_model_identity(self):
-        from lab_core import export_telemetry
+        from session_capture import export_telemetry
         s={f.name:0 for f in T2_FIELDS};s.update(demo_sample(1));s['power_model_revision']=3
         with tempfile.TemporaryDirectory() as folder:
             export_telemetry(Path(folder),[dict(sample=s,time_s=1.,receipt_s=2.,epoch=0)],[f.name for f in T2_FIELDS])

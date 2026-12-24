@@ -13,10 +13,9 @@ import time
 import math
 import csv
 
-from scv2_sim.settings import telemetry_extension_fields
+from telemetry_schema import T2_EXTENSION_FIELDS
 
 # Schema is immutable for the process. Avoid a JSON file read for every sample.
-T2_EXTENSION_FIELDS = tuple(telemetry_extension_fields())
 
 
 class SessionRecorder:
@@ -36,11 +35,9 @@ class SessionRecorder:
         directory=Path(directory)
         directory.mkdir(parents=True, exist_ok=False)
         self.path=directory
-        from scv2_sim.settings import provenance as engine_provenance
-        provenance=engine_provenance()
-        self.metadata={'engine':provenance,'format':'scv2-session-v1','started_utc':datetime.now(timezone.utc).isoformat(),
+        self.metadata={'format':'scv2-session-v1','started_utc':datetime.now(timezone.utc).isoformat(),
                        'metadata':metadata,'complete':False,
-                       'board_firmware_identity':'Not reported by T1/T2; engine manifest describes local simulator/source only'}
+                       'board_firmware_identity':'See raw D1/D2 identity records when present; otherwise not reported'}
         (directory/'session.json').write_text(json.dumps(self.metadata,indent=2),encoding='utf-8')
         file=(directory/'ingress.jsonl').open('w',encoding='utf-8')
         with self.lock:

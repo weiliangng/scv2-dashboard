@@ -94,8 +94,7 @@ The Board calibration tab displays reported data, including persistence state.
 T1 sources remain supported and show calibration as not reported. Raw sessions
 preserve the full record; measurement CSV adds `reported_<field>` T2 columns
 in these wire units. Graphs/HUD show the derated holdover/default budget and
-leave stale energy blank. Learning is executed on STM32 or in the shared C
-controller simulator, never by this display tab.
+leave stale energy blank. Learning is executed on the STM32; the desktop displays its reported state.
 
 Wireless W1 envelopes can contain either T1 or T2; the envelope and capture-time
 semantics are unchanged. Update an ESP bridge whose input filter only accepts
@@ -209,8 +208,8 @@ export uses that saved recording; only the unrecorded fallback is bounded.
 Raw ADC/DAC fields are snapshots at the telemetry rate, not the complete ISR
 observation stream. T2 does not expose all cumulative regressors, acceptance
 weights or timing assumptions needed to reproduce each MCU learning update.
-`session.json` labels simulator/source provenance separately from the board's
-firmware identity, which T1/T2 currently do not report.
+`session.json` records capture metadata and recorder errors/drops. Board identity
+is retained in raw D1/D2 records when emitted; T1/T2 alone do not report it.
 
 ## Runtime PI switch
 
@@ -257,8 +256,7 @@ Diagnostics never count as measurement Hz or keep HUD measurements fresh.
 L1 is retained in raw ingress recordings; T3 CSV exports explicitly include
 power_model_revision. The dashboard's LT8708 debug tab shows all fields and
 residual/noise/outlier histories. T1/T2 sources still work, with no invented L1.
-The shared Test Lab continues to model the older controller and is explicitly
-labelled as such for this candidate. Setup's published bundle is unchanged;
+Setup's published bundle is unchanged;
 use the matching local candidate images, not the published bundle, for this port.
 
 Wi-Fi requires the accompanying ESP bridge prefix-whitelist update (T3/L1).

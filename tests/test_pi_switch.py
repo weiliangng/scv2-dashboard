@@ -40,16 +40,5 @@ class PiSwitchTests(unittest.TestCase):
             self.assertTrue(p.pi_button.isEnabled())
         finally:w.reader=None;w.close();self.app.processEvents()
 
-    def test_playback_disables_pi_control_without_a_live_reader(self):
-        w=Dashboard(argparse.Namespace(demo=False,exit_after=None,transport='serial',baud=115200,port=None,udp_port=14551,tcp_host='127.0.0.1',tcp_port=8881,packet_timeout=3))
-        try:
-            p=w.adaptive;s={f.name:0 for f in T2_FIELDS};s.update(demo_sample(1));s.update(learn_flags=768,algo=2,controller_ms=10)
-            w.consume_sample(s);p.set_command_enabled(True)
-            self.assertTrue(p.pi_button.isEnabled())
-            w.lab.decoded=[{'receipt_s':0.0}];w.lab.toggle_play()
-            self.assertTrue(w.lab.playing);self.assertFalse(p.pi_button.isEnabled())
-            w.lab.playing=False
-        finally:w.reader=None;w.close();self.app.processEvents()
-
 if __name__=='__main__':unittest.main()
 

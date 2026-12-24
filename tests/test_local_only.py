@@ -8,7 +8,7 @@ from PySide6 import QtWidgets
 from scv2_dashboard import Dashboard,T2_FIELDS,T4_FIELDS,REMOVED_REFEREE_FIELDS,demo_sample,parse_t1
 from readonly_diagnostics import parse_d1
 from wireless import WirelessRecord
-from lab_core import export_telemetry
+from session_capture import export_telemetry
 from board_calibration import parse_status
 
 def sample():

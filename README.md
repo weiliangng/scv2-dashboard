@@ -29,7 +29,6 @@ Install `uv`, then run from the repository root:
 
 ```powershell
 uv venv --python 3.14 .venv
-# Clone scv2 beside scv2-dashboard first; requirements install its shared package.
 uv pip install --python .\.venv\Scripts\python.exe -r .\requirements-build.txt
 .\.venv\Scripts\python.exe .\src\scv2_dashboard.py --self-test
 & ".\Start SCV2 Dashboard.cmd"
@@ -94,17 +93,6 @@ capacitor/requested-power plot is -260 to 260 W.
 Virtual energy is shown only when the active control decision is CAN or UART
 and the corresponding energy value is valid and fresh. An unavailable value
 creates a gap rather than being displayed as zero.
-
-## Test Lab
-
-Select an experiment and algorithm in one panel, then run. Scenario selection
-applies immediately without resetting the algorithm or imported calibration.
-Test Lab includes the 60 s startup drive and the same continuous 210 s
-calibration/retention sequence used by CLI validation, with an optional
-frozen-calibration comparison. Results show control, gains/offsets with injected
-references, learning diagnostics and retention drift. Export creates a report
-from the displayed plots and exact data. Real robot recording/playback has its
-own passive workspace. See [the Test Lab workflow](docs/TEST_LAB.md).
 
 ## Board calibration
 
@@ -201,19 +189,17 @@ Healthy-CAN command gaps use 50 W before the first command or the last received
 budget minus 5 W afterward. Learning/PI integration freeze and the fast learned
 map remains in use. Complete link loss retains shutdown/source arbitration.
 Graphs/HUD and recorded T2 measurement exports reflect these separate states.
-The simulator defaults to the exact C PI/weighted fit via its native library;
-build `../scv2/simulation/build-policy-test.ps1` before source simulation or packaging.
 
 ## Recording and plot updates
 
 **Connect** now starts a complete ingress recording automatically in `sessions/`
 beside the executable (or in this repository for source runs). It captures serial,
-UDP or TCP bytes before display buffering/discards. **Test Lab â†’ Robot sessions**
-can start a new recording in another folder, stop recording, or open a saved one.
+UDP or TCP bytes before display buffering/discards. The recording bar can start
+a new recording in another folder, stop recording, or export telemetry.
 `session.json` includes recorder drop/error counts; `ingress.jsonl` preserves raw
 bytes, receipt timing and connection/command events. Disk use grows with duration.
 
-**Export results** on real telemetry copies a complete flushed prefix without
+**Export telemetry…** on real telemetry copies a complete flushed prefix without
 stopping capture. The export contains:
 
 - `raw_session/`: replayable ingress snapshot and metadata;
@@ -226,14 +212,13 @@ T1 exports leave unavailable T2 columns blank. Logging preserves everything that
 arrives; it cannot reconstruct samples lost on the board or transport. Raw ADC
 columns are telemetry snapshots, not a 50 kHz stream. The MCU learner integrates
 many ISR samples per observation, so T2 alone cannot replay the fit exactly.
-The local simulator manifest is not the connected board's firmware identity.
+Board identity is retained in raw D1/D2 records when the firmware emits them.
 
 Live plots start **paused**. Use **Refresh visible plots**, or enable **Live plots
 (2 Hz)**. Numeric status and recording continue independently. Hidden plots skip
-redraws; live Lab/Board calibration display buffers hold up to 6,000 samples and
-the Lab plots use the most recent 60 seconds. Full recordings and completed
-simulation exports retain their full data. Simulation still draws results only
-after calculation finishes.
+redraws; Board calibration display buffers hold up to 6,000 samples. Full raw
+recordings and telemetry exports retain all captured data. The dashboard has no
+controller simulator and needs no sibling SCV2 checkout or native C compiler.
 
 See [live capture and rendering checks](docs/LIVE_CAPTURE_CHECKS.md) for the
 physical USB recording check, rendering measurements and regression coverage.

@@ -50,7 +50,7 @@ class Lt8708Page(QtWidgets.QWidget):
         self.note = QtWidgets.QLabel('LT8708 local DAC/current model + referee power correction. '
             'Charge = 1, discharge = 0. Local lock and power-correction qualification are separate. '
             'Feedforward/trim and gate totals refer to the active converter, not two simultaneous converters. '
-            'Use matching LT8708 candidate firmware; Setup still offers the published firmware bundle. The Test Lab retains the earlier controller simulation.')
+            'Use matching LT8708 candidate firmware; Setup still offers the published firmware bundle.')
         self.note.setWordWrap(True); layout.addWidget(self.note)
         self.summary = QtWidgets.QLabel('Waiting for L1 diagnostics (one snapshot per direction per second).')
         self.summary.setWordWrap(True); layout.addWidget(self.summary)
@@ -93,7 +93,7 @@ class Lt8708Page(QtWidgets.QWidget):
         if s.get('power_model_revision')==4:
             self.note.setText('LOCAL IDENTIFIER UNDER TEST. Referee gain/offset learning and its feedforward gates are removed. '
                 'Local DAC → measured current model; charge = 1, discharge = 0. Referee PI remains and its trim is shown below. '
-                'Feedforward/trim and gates describe the active converter. Test Lab is a historical controller simulation and does not validate this identifier.')
+                'Feedforward/trim and gates describe the active converter. Use recorded board diagnostics to assess this identifier.')
 
     def clear(self):
         self.pi_history.clear();self.pi_curve.setData([],[]);self.integral_curve.setData([],[])

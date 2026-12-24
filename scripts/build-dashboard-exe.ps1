@@ -7,12 +7,6 @@ param(
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-# Always collect the sibling checkout's shared simulator, even when the Python
-# environment has an editable install pointing at a different main checkout.
-$simulationRoot = Join-Path (Split-Path -Parent $repoRoot) 'scv2/simulation'
-if (Test-Path -LiteralPath (Join-Path $simulationRoot 'scv2_sim/__init__.py')) {
-    $env:PYTHONPATH = $simulationRoot + [System.IO.Path]::PathSeparator + $env:PYTHONPATH
-}
 $pythonPath = if ([System.IO.Path]::IsPathRooted($Python)) {
     $Python
 } else {
@@ -28,14 +22,10 @@ if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) {
     throw "Python environment not found: $pythonPath. Create .venv and install requirements-build.txt."
 }
 
-& $pythonPath -c "import numpy, pyqtgraph, PySide6, serial, PyInstaller, scv2_sim"
+& $pythonPath -c "import numpy, pyqtgraph, PySide6, serial, PyInstaller"
 if ($LASTEXITCODE -ne 0) {
     throw "Dashboard build dependencies are missing. Install requirements-build.txt."
 }
-
-# Embed provenance/data from the installed shared dependency, without copying sources.
-& $pythonPath -c "import json,pathlib,scv2_sim; from scv2_sim.settings import provenance; from scv2_sim.model import FW; p=pathlib.Path(scv2_sim.__file__).parent; (p/'build_manifest.json').write_text(json.dumps(provenance(),indent=2)); (p/'firmware_constants.json').write_text(json.dumps(FW,indent=2))"
-if ($LASTEXITCODE -ne 0) { throw "Shared simulator data preparation failed." }
 
 foreach ($target in @($workPath, $distPath, $specPath)) {
     $resolved = [System.IO.Path]::GetFullPath($target)
@@ -57,8 +47,6 @@ if (-not $Incremental) { $cleanArgs = @('--clean') }
     --onefile `
     --windowed `
     --name "SCV2-Dashboard" `
-    --collect-data scv2_sim `
-    --collect-binaries scv2_sim `
     --add-data "$repoRoot\firmware;firmware" `
     --add-data "$repoRoot\assets;assets" `
     --workpath $workPath `

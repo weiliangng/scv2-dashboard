@@ -14,7 +14,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from PySide6 import QtWidgets
 from scv2_dashboard import Dashboard,T2_FIELDS,parse_t1,NewlineStreamParser
 from test_adaptive_page import sample
-from lab_core import SessionRecorder,decode_session,iter_decoded_session,export_telemetry
+from session_capture import SessionRecorder,decode_session,iter_decoded_session,export_telemetry
 from wireless import WirelessRecord,WirelessTimeline
 
 
@@ -54,13 +54,12 @@ class LiveEfficiencyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             w=self.window()
             try:
-                root=Path(temp);w.lab.recorder.start(root/'session',{})
+                root=Path(temp);w.recordings.recorder.start(root/'session',{})
                 for k in range(100):
-                    s=sample();s['seq']=k;w.lab.recorder.record('serial',wire(s))
-                w.lab.rows=deque([{'time_s':99}],maxlen=1)
-                errors=[];w.lab.warn=errors.append
-                with patch('lab_page.QtWidgets.QFileDialog.getExistingDirectory',return_value=temp):w.lab.export()
-                self.assertFalse(errors,errors);self.assertTrue(w.lab.recorder.active)
+                    s=sample();s['seq']=k;w.recordings.recorder.record('serial',wire(s))
+                errors=[];w.recordings.warn=errors.append
+                with patch('capture_controller.QtWidgets.QFileDialog.getExistingDirectory',return_value=temp):w.recordings.export()
+                self.assertFalse(errors,errors);self.assertTrue(w.recordings.recorder.active)
                 out=next(root.glob('analysis-*'))
                 with (out/'telemetry.csv').open() as f:rows=list(csv.DictReader(f))
                 self.assertEqual(len(rows),100)
@@ -69,27 +68,7 @@ class LiveEfficiencyTests(unittest.TestCase):
                 self.assertTrue((out/'export_info.json').exists())
             finally:w.close();self.app.processEvents()
 
-    def test_hidden_lab_does_not_rebuild_plots(self):
-        w=self.window()
-        try:
-            lab=w.lab;lab.rows.extend({'time_s':k*.01,'energy_J':30} for k in range(30000));lab.dirty=True
-            with patch.object(lab.curves['energy_J'],'setData') as draw:
-                lab.tick();draw.assert_not_called()
-            self.assertTrue(lab.dirty)
-        finally:w.close();self.app.processEvents()
 
-    def test_live_plot_only_updates_visible_page_and_recent_window(self):
-        w=self.window()
-        try:
-            w.live_plots.setChecked(True);w.tabs.setCurrentWidget(w.lab);w.show();self.app.processEvents()
-            lab=w.lab;lab.rows.extend({'time_s':k*.01,'energy_J':30,'load_W':k%20} for k in range(30000));lab.dirty=True
-            with patch.object(lab.curves['gain_pos'],'setData') as hidden:
-                lab.tick();hidden.assert_not_called()
-            original=lab.curves['energy_J'].getOriginalDataset()[0]
-            self.assertLessEqual(len(original),6001)
-            self.assertGreaterEqual(original[-1]-original[0],59.9)
-            self.assertLessEqual(original[-1]-original[0],60.01)
-        finally:w.close();self.app.processEvents()
 
     def test_adaptive_ingest_does_not_draw_per_sample(self):
         w=self.window()
@@ -105,15 +84,6 @@ class LiveEfficiencyTests(unittest.TestCase):
                 page.render_plots();self.assertEqual(draw.call_count,1)
         finally:w.close();self.app.processEvents()
 
-    def test_visible_live_plots_start_paused_and_refresh_explicitly(self):
-        w=self.window()
-        try:
-            self.assertTrue(w.live_plots.isChecked())
-            w.tabs.setCurrentWidget(w.lab);w.show();self.app.processEvents()
-            w.lab.rows.append({'time_s':1,'energy_J':30});w.lab.dirty=True
-            with patch.object(w.lab.curves['energy_J'],'setData') as draw:
-                w.refresh_visible_plots();draw.assert_called_once()
-        finally:w.close();self.app.processEvents()
 
     def test_connected_counters_fit_1280_width(self):
         w=self.window()

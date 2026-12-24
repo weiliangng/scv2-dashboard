@@ -25,13 +25,13 @@ from serial.tools import list_ports
 
 from hud import HudPage
 from wireless import WirelessRecord, WirelessTimeline
-from lab_page import TestLab
+from capture_controller import CaptureController
 from adaptive_page import AdaptivePage
 from board_calibration import BoardCalibrationController
 from readonly_diagnostics import parse_d1
 from lt8708_debug import parse_l1, Lt8708Page
 from setup_page import SetupPage
-from scv2_sim.settings import telemetry_extension_fields
+from telemetry_schema import T2_EXTENSION_FIELDS
 
 
 @dataclass(frozen=True)
@@ -79,7 +79,7 @@ FIELDS = (
     Field("cap_dV_mV_min", "Last voltage gain", "mV/min"),
     Field("can_tx_enqueue_fail", "CAN TX enqueue failures"),
 )
-T2_FIELDS = FIELDS + tuple(Field(name,name.replace("_"," ")) for name in telemetry_extension_fields())
+T2_FIELDS = FIELDS + tuple(Field(name,name.replace("_"," ")) for name in T2_EXTENSION_FIELDS)
 FIELD_BY_NAME = {field.name: field for field in T2_FIELDS}
 
 VALIDITY_FIELD = {
@@ -729,7 +729,7 @@ class Dashboard(QtWidgets.QMainWindow):
         self.tabs = QtWidgets.QTabWidget()
         self.hud_page = HudPage(demo=self.args.demo)
         self.graphs_page = self._graphs_page()
-        self.lab = TestLab(self)
+        self.recordings = CaptureController(self)
         self.board_calibration=BoardCalibrationController(self)
         self.adaptive=AdaptivePage(self.save_learned_checkpoint,lambda:self.live_plots.isChecked(),self.board_calibration.start,self.toggle_pi)
         self.setup=SetupPage(self,self.adaptive)
@@ -738,7 +738,6 @@ class Dashboard(QtWidgets.QMainWindow):
         self.tabs.addTab(self._readouts_page(), "Readouts")
         self.tabs.addTab(self.graphs_page, "Graphs")
         self.tabs.addTab(self._command_page(), "USB CLI")
-        self.tabs.addTab(self.lab, "Test Lab")
         self.lt8708 = Lt8708Page()
         self.tabs.addTab(self.lt8708, "LT8708 debug")
         self.tabs.setCurrentWidget(self.hud_page)
@@ -752,6 +751,14 @@ class Dashboard(QtWidgets.QMainWindow):
         self.capture_folder.clicked.connect(self.open_capture_folder)
         capture_bar.addWidget(self.capture_status, 1)
         capture_bar.addWidget(self.capture_folder)
+        self.new_recording = QtWidgets.QPushButton('New recording…')
+        self.new_recording.clicked.connect(self.recordings.record)
+        self.stop_recording = QtWidgets.QPushButton('Stop recording')
+        self.stop_recording.clicked.connect(self.recordings.stop_record)
+        self.export_recording = QtWidgets.QPushButton('Export telemetry…')
+        self.export_recording.clicked.connect(self.recordings.export)
+        for button in (self.new_recording, self.stop_recording, self.export_recording):
+            capture_bar.addWidget(button)
         root_layout.addLayout(capture_bar)
         self.capture_timer = QtCore.QTimer(self)
         self.capture_timer.timeout.connect(self.refresh_capture_status)
@@ -761,7 +768,7 @@ class Dashboard(QtWidgets.QMainWindow):
         self.plot_controls.hide()
 
     def refresh_capture_status(self) -> None:
-        recorder = self.lab.recorder
+        recorder = self.recordings.recorder
         path = getattr(recorder, 'path', None)
         self.capture_folder.setEnabled(path is not None)
         if recorder.error:
@@ -772,13 +779,18 @@ class Dashboard(QtWidgets.QMainWindow):
             text = f'Recording stopped: {path} | chunks {recorder.written:,}; dropped {recorder.dropped:,}'
         else:
             text = 'Recording: not active. Connecting starts raw telemetry capture automatically.'
+        self.new_recording.setEnabled(self.reader is not None and not self.args.demo)
+        self.stop_recording.setEnabled(recorder.active)
+        self.export_recording.setEnabled(path is not None or bool(self.recordings.recent))
+        if self.recordings.export_note:
+            text += ' | ' + self.recordings.export_note
         self.capture_status.setText(text)
         self.capture_status.setStyleSheet('color:#b91c1c;' if recorder.error or recorder.dropped else '')
         self.capture_status.setToolTip('Raw ingress includes T4 measurements, L1 local-identifier diagnostics, '
             'D2 board identity and CLI traffic. L1 snapshots are not an exact replay of every learner update.')
 
     def open_capture_folder(self) -> None:
-        path = getattr(self.lab.recorder, 'path', None)
+        path = getattr(self.recordings.recorder, 'path', None)
         if path is not None:
             QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(path)))
 
@@ -918,14 +930,13 @@ class Dashboard(QtWidgets.QMainWindow):
         return page
 
     def _tab_changed(self, _index: int) -> None:
-        self.plot_controls.setVisible(self.tabs.currentWidget() in (self.graphs_page,self.lab) or
+        self.plot_controls.setVisible(self.tabs.currentWidget() is self.graphs_page or
             (self.tabs.currentWidget() is self.setup and self.setup.stages.currentRow()==4))
         self.refresh_visible_plots()
 
     def refresh_visible_plots(self) -> None:
         current=self.tabs.currentWidget()
         if current is self.graphs_page:self.refresh_graphs(force=True)
-        elif current is self.lab:self.lab.tick(force=True)
         elif current is self.setup and self.setup.stages.currentRow()==4:self.adaptive.render_plots(force=True)
 
     def clear_graph_history(self) -> None:
@@ -1057,9 +1068,6 @@ class Dashboard(QtWidgets.QMainWindow):
     def toggle_connection(self) -> None:
         if hasattr(self,'setup') and self.setup.job is not None:
             return
-        if self.reader is None and (self.lab.worker is not None or self.lab.playing):
-            QtWidgets.QMessageBox.warning(self, "Test Lab active", "Stop simulation/playback before connecting a live source.")
-            return
         if self.reader is not None:
             self.reader.stop()
             self.connect_button.setEnabled(False)
@@ -1105,12 +1113,12 @@ class Dashboard(QtWidgets.QMainWindow):
         try:
             endpoint=(f'{self.tcp_host.text()}:{self.tcp_port.value()}' if self.using_tcp() else
                       f'UDP :{self.udp_port.value()}' if self.using_udp() else self.selected_port())
-            self.lab.begin_live_capture(endpoint)
+            self.recordings.begin_live_capture(endpoint)
         except (OSError,ValueError) as exc:
             self.reader=None
             QtWidgets.QMessageBox.warning(self,'Telemetry recording unavailable',str(exc))
             return
-        self.reader.capture = self.lab.recorder
+        self.reader.capture = self.recordings.recorder
         self.reader.start()
         self.connect_button.setText("Disconnect")
         self.packet_status.setText("Waiting for packets…")
@@ -1179,8 +1187,8 @@ class Dashboard(QtWidgets.QMainWindow):
             elif event == "disconnected":
                 self.board_calibration.disconnected()
                 self.cli_busy = False
-                self.lab.recorder.record(self.transport_combo.currentData(),event="disconnect")
-                self.lab.recorder.stop()
+                self.recordings.recorder.record(self.transport_combo.currentData(),event="disconnect")
+                self.recordings.recorder.stop()
                 self.reader = None
                 self.serial_connected = False
                 self.tcp_link_up = False
@@ -1269,7 +1277,7 @@ class Dashboard(QtWidgets.QMainWindow):
                         self.data_sample_times.append(received_at)
                     self.adaptive.observe_sample(sample)
                     self.setup.observe_sample(sample,received_at)
-                    self.lab.live_sample(sample, sample_time, (id(self.reader), envelope.boot_id if envelope else None))
+                    self.recordings.live_sample(sample, sample_time, (id(self.reader), envelope.boot_id if envelope else None))
                     self.record_graph_sample(sample, sample_time)
                     self.hud_page.accumulate_sample(sample, received_at)
                     latest_sample = sample
@@ -1341,7 +1349,7 @@ class Dashboard(QtWidgets.QMainWindow):
     def consume_sample(self, sample: dict[str, int], record_history: bool = True,
                        hud_already_accumulated: bool = False) -> None:
         if record_history:
-            self.lab.live_sample(sample, time.monotonic(), "demo" if self.args.demo else "direct")
+            self.recordings.live_sample(sample, time.monotonic(), "demo" if self.args.demo else "direct")
             self.record_graph_sample(sample)
         self.last_sample = sample
         if self.setup.sample is not sample:self.setup.observe_sample(sample,time.monotonic())
@@ -1387,7 +1395,7 @@ class Dashboard(QtWidgets.QMainWindow):
         if self.reader is not None:
             self.reader.stop()
             self.reader.join(timeout=1.0)
-        self.lab.shutdown()
+        self.recordings.shutdown()
         event.accept()
 
 
@@ -1433,7 +1441,7 @@ def enum_text(values: tuple[str, ...], value: int) -> str:
 def self_test() -> None:
     from hud import bar_geometry, hud_values
     from hud_config import HUD_CONFIG
-    from lab_core import measurement_row
+    from session_capture import measurement_row
     assert measurement_row(0,demo_sample(0))["seq"] == 0
 
     hud_sample = {**demo_sample(0), "vc_mV": 26300, "vb_mV": 24000,
@@ -1537,9 +1545,6 @@ def self_test() -> None:
 
 
 def main() -> int:
-    if len(sys.argv)==4 and sys.argv[1]=='--controller-simulator':
-        from controller_simulator import run_controller_process
-        return run_controller_process(sys.argv[2],sys.argv[3])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", help="COM port to open, for example COM8")
     parser.add_argument("--baud", type=int, default=115200)
@@ -1560,8 +1565,6 @@ def main() -> int:
         parser.error("--packet-timeout must be positive")
     if args.self_test:
         self_test()
-        from simulator_client import verify_simulator_process
-        verify_simulator_process()
         return 0
     app = QtWidgets.QApplication(sys.argv)
     app.setStyle("Fusion")

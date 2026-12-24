@@ -35,7 +35,7 @@ class AdaptiveTelemetryTests(unittest.TestCase):
     def test_holdover_graph_hud_and_export(self):
         from scv2_dashboard import graph_values
         from hud import hud_values
-        from lab_core import measurement_row
+        from session_capture import measurement_row
         s=sample();s.update(decision=4,mode_req=0,can_p_fresh=0)
         self.assertEqual(graph_values(s)[3],65)
         self.assertEqual(hud_values(s).budget_w,65)

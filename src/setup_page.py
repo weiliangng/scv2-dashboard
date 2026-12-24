@@ -243,8 +243,8 @@ class SetupPage(QtWidgets.QWidget):
         self.start('Install official esptool 4.11.0',lambda c,l:backend.provision_esptool(self.root,c,l),done)
 
     def safe_to_program(self):
-        if self.dashboard.reader is not None or self.dashboard.lab.worker is not None or self.dashboard.lab.playing or self.dashboard.board_calibration.busy:
-            QtWidgets.QMessageBox.warning(self,'Disconnect first','Stop simulation/playback and disconnect telemetry before inspecting/programming.');return False
+        if self.dashboard.reader is not None or self.dashboard.board_calibration.busy:
+            QtWidgets.QMessageBox.warning(self,'Disconnect first','Disconnect telemetry before inspecting/programming.');return False
         if not self.bus_off.isChecked():
             QtWidgets.QMessageBox.warning(self,'DC bus confirmation','Confirm the DC bus is OFF immediately before this operation.');return False
         return True
@@ -376,7 +376,7 @@ class SetupPage(QtWidgets.QWidget):
         source=source_text(s,fresh)
         self.usb_ports=tuple(p.device for p in list_ports.comports() if getattr(p,'vid',None)==0x0483 and getattr(p,'pid',None)==0x5740)
         bridge_fresh=self.bridge_at is not None and time.monotonic()-self.bridge_at<10
-        self.connection_label.setText(source+'\n'+('Fresh telemetry; raw ingress recording is active.' if fresh and self.dashboard.lab.recorder.active else 'Waiting for fresh telemetry. Use the shared Connect control above.'))
+        self.connection_label.setText(source+'\n'+('Fresh telemetry; raw ingress recording is active.' if fresh and self.dashboard.recordings.recorder.active else 'Waiting for fresh telemetry. Use the shared Connect control above.'))
         match=bool(fresh and d_fresh and d['build_tag']==stm['d1_build_tag'])
         known_uid=self.programmed.get('stm32',{}).get('identity',{}).get('uid')
         safe=bool(s and s['uvlo'] and not s['swen_out'] and not s['fault_latched'])
@@ -407,7 +407,7 @@ class SetupPage(QtWidgets.QWidget):
                 'observed_updates':{k:list(v) for k,v in self.progress.points.items()},
                 'independent_run_reviewed_by_user':self.validation.isChecked(),'programming':self.programmed,
                 'inspection':self.inspected,'raw_records':'T2/D1 snapshots only; original accepted-window regressors are not emitted by this firmware.'}
-        recorder=self.dashboard.lab.recorder;transactions=list(self.transactions);log_text=self.log.toPlainText()
+        recorder=self.dashboard.recordings.recorder;transactions=list(self.transactions);log_text=self.log.toPlainText()
         if any(out.resolve().is_relative_to(Path(t).resolve()) for t in transactions):
             QtWidgets.QMessageBox.warning(self,'Choose another directory','A report cannot be exported inside a programmer backup that it would copy.');return
         def work(c,l):

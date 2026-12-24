@@ -21,12 +21,6 @@ jobs:
         with:
           path: scv2-dashboard
 
-      - name: Check out shared controller
-        uses: actions/checkout@v6
-        with:
-          repository: weiliangng/scv2
-          path: scv2
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -34,10 +28,6 @@ jobs:
           architecture: x64
           cache: pip
           cache-dependency-path: scv2-dashboard/requirements-build.txt
-
-      - name: Build shared C controller
-        shell: pwsh
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File ../scv2/simulation/build-policy-test.ps1
 
       - name: Install dependencies
         shell: pwsh
@@ -77,5 +67,12 @@ jobs:
           gh release view $env:RELEASE_TAG *> $null
           if ($LASTEXITCODE -ne 0) {
             gh release create $env:RELEASE_TAG --title "SCV2 Dashboard $env:RELEASE_TAG" --generate-notes --verify-tag
+          }
+          # Preserve a manually uploaded and tested image, along with its checksums.
+          $assets = @(gh release view $env:RELEASE_TAG --json assets --jq '.assets[].name')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($assets -contains 'SCV2-Dashboard.exe') {
+            Write-Host 'Release already contains a tested executable; preserving existing assets.'
+            exit 0
           }
           gh release upload $env:RELEASE_TAG .\release-assets\SCV2-Dashboard.exe .\release-assets\SCV2-Dashboard.exe.sha256 --clobber

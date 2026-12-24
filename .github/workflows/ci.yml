@@ -22,12 +22,6 @@ jobs:
         with:
           path: scv2-dashboard
 
-      - name: Check out shared controller
-        uses: actions/checkout@v6
-        with:
-          repository: weiliangng/scv2
-          path: scv2
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -35,10 +29,6 @@ jobs:
           architecture: x64
           cache: pip
           cache-dependency-path: scv2-dashboard/requirements-build.txt
-
-      - name: Build shared C controller
-        shell: pwsh
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File ../scv2/simulation/build-policy-test.ps1
 
       - name: Install dependencies
         shell: pwsh
