@@ -1,0 +1,52 @@
+{
+  "kind": "real recorded telemetry rendered in production Qt widgets",
+  "synthetic": false,
+  "hardware_access": false,
+  "session": "scv2-20261224-233845-918574",
+  "source": "serial",
+  "ingress_sha256": "dd72ca42af0f7ee2feeb391c816ba04095f995a605b2edc81e34d1c668201ee2",
+  "dashboard_commit": "2aae6954e4db05bbbb248763e92fbf8d5f412a1c",
+  "requested_interval_s": [
+    150.0,
+    179.0
+  ],
+  "actual_interval_s": [
+    150.00700269998924,
+    178.99733659999038
+  ],
+  "measurement_count": 2842,
+  "sequence_range": [
+    70996,
+    73837
+  ],
+  "sequence_gaps": 0,
+  "record_types": {
+    "T4": 2842,
+    "L1": 58,
+    "D2": 29
+  },
+  "reported_build_tags": [
+    "127CEEC2"
+  ],
+  "images": {
+    "HUD": "hud-trace-playback.png",
+    "Graphs": "graphs-trace-playback.png",
+    "Readouts": "readouts-trace-playback.png"
+  },
+  "last_reported_values": {
+    "vc_mV": 25507,
+    "vb_mV": 23672,
+    "il_mA": 572,
+    "io_mA": 1076,
+    "pset_W": 45,
+    "held_budget_mW": 50000,
+    "decision": 4,
+    "feedback": 1,
+    "can_p": 50,
+    "can_e": 32,
+    "swen_req": 1,
+    "swen_out": 1,
+    "adc_hz": 24725
+  },
+  "notes": "Documentation-only page/playback banner. No field values changed. Original receipt intervals retained; absolute receipt clock shifted for display freshness. No playback feature added to the released app."
+}

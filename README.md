@@ -1,31 +1,176 @@
 # SCV2 Dashboard
 
-Desktop telemetry and USB CLI client for the SCV2 supercapacitor controller.
-The application accepts SCV2 `T1` telemetry over USB serial, a receive-only
-UART adapter, or the ESP Serial Bridge's timestamped TCP stream (legacy UDP
-is also supported).
+Windows dashboard for viewing and recording SCV2 supercapacitor-controller
+telemetry over USB serial or the ESP32 wireless bridge. Start with **HUD**,
+**Graphs**, and **Readouts**. Setup, USB CLI and LT8708 debug are technical tools.
 
-## Run the released application
+## Run and connect
 
-Download `SCV2-Dashboard.exe` and `SCV2-Dashboard.exe.sha256` from the latest
-GitHub Release. Verify the checksum, then run the EXE on 64-bit Windows 10 or
-11. It bundles Python, Qt, pyserial, NumPy, and PyQtGraph. The unsigned in-house
-executable may show a Windows SmartScreen warning.
+1. Download **SCV2-Dashboard.exe** and its checksum from the
+   [latest release](https://github.com/weiliangng/scv2-dashboard/releases/latest).
+   The single Windows x64 executable includes its Python/Qt dependencies.
+2. Verify the download in PowerShell and compare the result with the release's
+   `SCV2-Dashboard.exe.sha256` or `SHA256SUMS.txt`:
 
-Only one application can own a COM port at a time. Close serial terminals and
-other dashboard instances before connecting.
+   ```powershell
+   Get-FileHash .\SCV2-Dashboard.exe -Algorithm SHA256
+   ```
 
-The **Setup** tab now guides tool preparation, verified firmware downloads,
-bus-off programming, connection/port checks, and calibration evidence. It reuses
-the existing transport and USB calibration owner. Firmware images are committed
-directly in the two firmware repositories; [firmware/bundle.json](firmware/bundle.json)
-pins the tested pair by commit and SHA-256. No firmware release tag or CI build
-is required for these downloads. The latest public dashboard Release may still
-predate Setup; run/build this source or use the updated local canonical EXE.
+3. Run the executable. Choose **USB serial**, select the SCV2 COM port, leave
+   **Enable USB telemetry while connected** checked, and click **Connect**.
+   The normal USB setting is 115200; this is a host convention for USB CDC.
+   Only one program can own a COM port, so close other serial terminals first.
+4. Check the three pages below. Connecting starts raw recording automatically in
+   `sessions/` beside the executable. Numeric readouts and recording continue
+   even when you disable live plot redraws.
 
-## Run from source
+For wireless operation, join the ESP32's configured access point first, then
+choose **Wi-Fi TCP (100 ms)** and connect to **192.168.4.1:8881**. The current
+bridge uses an AP name like `SCV2-Bridge-XXXXXX`; use the SSID/password from your
+bridge's configuration or USB boot log. Download needed files before switching
+Wi-Fi, since Internet access may pause. Wireless viewing is receive-only;
+firmware commands and calibration operations require the SCV2 USB connection.
+Use an ESP image that forwards the board's telemetry prefixes, including
+T4/D2/L1 for the current local-only firmware.
 
-Install `uv`, then run from the repository root:
+For a receive-only USB-to-UART adapter on the debug USART1 stream, use the serial
+source at **921600 baud, 8-N-1** and uncheck automatic USB telemetry. This debug
+stream is separate from the command UART whose status appears in the HUD.
+Confirm the physical wiring, logic voltage and common ground for your hardware.
+Legacy UDP reception is available on port 14551 for compatible old bridge images.
+
+## HUD
+
+![HUD — actual dashboard rendering recorded T4 telemetry](docs/images/hud-trace-playback.png)
+
+**HUD — recorded telemetry playback.** Use this page to check capacitor/bus
+voltage, load, measured converter current, selected source, and protection state.
+Hover or click instruments for the reported fields behind each indication.
+
+- The yellow bar is a **voltage-derived estimate** of capacitor-bank energy using
+  the configured nominal 5 F model and voltage window. It is different from the
+  referee's virtual buffer energy and the firmware's integrated energy readout.
+- The power beside **CAN/UART** is the board's **reported untrimmed budget**.
+  Source selection and feedback labels come directly from `decision` and
+  `feedback`; the desktop does not choose another source from fresh input flags.
+- The smaller current bar uses measured `io_mA`; the power overlay compares the
+  reported budget with calculated chassis load. The HUD averages 20 analogue
+  samples; flags and source state remain immediate.
+- **SWEN OUTPUT** means the MCU's enable output is asserted. It does not prove
+  that the converter is physically switching or transferring power. Grey input
+  indicators can mean unselected, unknown or stale: hover for the exact state.
+
+In these captures, the CAN/UART budget is **50 W**, while Readouts shows a
+**45 W** control-task setpoint. Both values were recorded from the board; they
+are not required to match. See [reported input states](docs/REPORTED_INPUT_STATES.md)
+and [HUD quantities](docs/HUD.md) for the definitions.
+
+## Graphs
+
+![Graphs — 29 seconds of recorded SCV2 telemetry](docs/images/graphs-trace-playback.png)
+
+**Graphs — the same recorded interval.** The four panels show selected-source
+virtual buffer energy, capacitor voltage, chassis load with reported budget,
+and capacitor power with requested converter power.
+
+The graph is a **30-second sweep** that clears at the next pass. **Live plots
+(5 Hz)** starts enabled; **Refresh visible plots** redraws a paused view.
+The 5 Hz limit is a display redraw rate, not the telemetry capture rate.
+All incoming bytes are recorded before display coalescing.
+
+`P_Chassis = Vbus × Iload`, `P_Cap = Vcap × Iout`, and
+`P_Req = pset_W − P_Chassis`. These are calculated from telemetry snapshots,
+not independent power-meter measurements. Unusable selected energy is left as
+an unavailable interval rather than converted to zero. Serial plots use host
+receipt timing; timestamped wireless plots use ESP capture timing and retain
+actual gaps/jitter. Absolute wireless delivery age is unknown without clock sync.
+
+## Readouts
+
+![Readouts — recorded measurements, ADC/DAC counts, requests and flags](docs/images/readouts-trace-playback.png)
+
+**Readouts — the same final recorded sample.** This page separates calibrated
+measurements, raw ADC/DAC counts, command values, telemetry counters, physical
+I/O, and control/safety flags. Scroll if your window does not fit all groups.
+
+Read the units on each card: electrical values here commonly use **mV** and
+**mA**, while HUD gauges use **V**, **A** and **W**. **Power setpoint** is the
+reported `pset_W`, not the incoming CAN/UART budget. UART or manual values can
+be INVALID while CAN is correctly selected. CAN RX activity, healthy-link
+RX/ACK evidence, usable command feedback and SWEN output are separate facts.
+
+## About these screenshots
+
+These are captures of the **real Qt dashboard replaying saved device bytes**,
+not built-in demo values or generated UI illustrations. All three use
+`scv2-20261224-233845-918574`, recorded seconds **150–179**: **2,842 T4 samples**,
+**58 L1 records**, **29 D2 records**, and **zero measurement sequence gaps**.
+The recorded build tag is `127CEEC2`; that tag alone is not a Git commit identity.
+
+The banner marks the offline documentation playback, so USB/Wi-Fi can correctly
+show offline while recorded CAN and measurement values are displayed. Only the
+absolute receipt clock was shifted to render a fresh replay frame; telemetry
+values and relative receipt intervals were preserved. A
+[provenance record](docs/images/trace-playback-provenance.json) contains the
+source hash and exact interval. No raw session files are committed here.
+
+The released dashboard has no simulator or session-playback page. To reproduce
+these documentation captures with a closed recording available locally:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/render-readme-traces.py `
+  --session sessions/scv2-20261224-233845-918574 --start 150 --seconds 29
+```
+
+## Record and export
+
+The recording bar is available on every page:
+
+- **New recording…** selects a parent folder and starts a new session.
+- **Stop recording** closes the current recording without disconnecting viewing.
+- **Open recording folder** opens the saved session directory.
+- **Export telemetry…** copies a flushed snapshot while recording can continue.
+
+An export contains `telemetry.csv` (reported wire fields), `measurements.csv`
+(derived values and reported extensions), `export_info.json`, and
+`raw_session/` (ingress bytes, timestamps, events and recorder metadata).
+Raw ingress retains T4 measurements, D2 identity, L1 diagnostics and CLI traffic.
+CSV exports do not add every D2/L1 field as measurement columns. Missing historical
+T2 columns are blank for T4; missing measurements are not reconstructed.
+
+Watch recorder drop/error counts and sequence gaps. CLI telemetry pauses,
+disconnects and actual transport loss can all create gaps. Raw ADC/DAC fields
+are snapshots; the current board's nominal 25 kHz ISR does not stream every sample here.
+A typical current-firmware trace has about **98 T4 measurements/s**: two slots
+per second are used for L1 diagnostics, with no fake sequence-number loss.
+
+## Technical tools and firmware versions
+
+- **Setup** prepares tools, inspects/programs devices, checks connections and
+  exposes calibration under **5 Calibrate**. Its bundled manifest is still the
+  older **bringup-2026-12-09 T2/D1 pair**. It is not the current T4/D2/L1 image
+  pair: check identities and use an intentionally matched firmware bundle.
+- **USB CLI** sends firmware-owned commands over SCV2 USB. Commands such as
+  `ctrl`, `gpio`, `dac` and `cal` can affect hardware. Wireless transport cannot
+  send them. The dashboard pauses/restores its USB telemetry mirror around a
+  command transaction.
+- **LT8708 debug** displays reported local-identifier diagnostics. With current
+  T4 firmware, **Setup → 5 Calibrate** shows PI and local checkpoint state;
+  historical referee gain/offset files cannot be imported/exported. Local reset
+  requires UVLO and SWEN off. Checkpoint saving is queued and guarded by the
+  firmware; a queued response is not durable completion.
+
+The desktop accepts T1/T2/T3/T4 measurements and D1/D2/L1 diagnostics, raw or in
+supported W1 envelopes. Historical compatibility does not make old calibration
+commands valid on new firmware. See the
+[SCV2 local-only contract](https://github.com/weiliangng/scv2/blob/f6f05703e86ceca4f98c3bac7137c45aa5620fd6/docs/LOCAL_ONLY_IDENTIFIER.md),
+[dashboard protocol](docs/PROTOCOL.md), and
+[consistency review and remaining issues](docs/SCV2_CONSISTENCY_REVIEW.md).
+
+## Source and build
+
+Use Python **3.14 x64** on Windows. No sibling SCV2 repository, simulator,
+Visual Studio or native C compiler is needed:
 
 ```powershell
 uv venv --python 3.14 .venv
@@ -34,197 +179,16 @@ uv pip install --python .\.venv\Scripts\python.exe -r .\requirements-build.txt
 & ".\Start SCV2 Dashboard.cmd"
 ```
 
-A conventional Python 3.14 installation also works: create `.venv` with
-`python -m venv .venv`, then install `requirements-build.txt` with the virtual
-environment's `python -m pip`.
-
-See [docs/SETUP.md](docs/SETUP.md) for detailed fresh-PC setup, connection
-behavior, offline installation, packaging, releases, and troubleshooting.
-
-Useful options:
-
-```text
---port COM8
---baud 115200
---transport serial|udp|tcp
---udp-port 14551
---tcp-host 192.168.4.1
---tcp-port 8881
---packet-timeout 3.0
---demo
---exit-after SECONDS
---self-test
-```
-
-Options preselect the UI controls; they do not automatically connect.
-
-## HUD
-
-The HUD tab combines a yellow voltage-derived capacitor-energy bar with a
-green/red potential-power overlay, plus an independent measured output-current
-strip. The supplied board render, voltage/load gauges and link/protection
-lights replace the lower information forms. Hover or click for details. All
-instruments share the energy bar's refresh cadence. See [docs/HUD.md](docs/HUD.md)
-for the firmware-derived scales and the T1 versus CAN load-power distinction.
-
-The screenshot below uses the built-in demo telemetry; no controller is
-connected.
-
-![HUD with unchanged energy/current bars, board render, gauges and check lights](docs/images/hud-demo.png)
-
-## Live graphs
-
-The Graphs tab uses a 30-second oscilloscope-style sweep in a 2-by-2 layout.
-At the end of each pass, the plotted history is cleared and a new trace begins
-at zero. It redraws only while visible, at no more than 15 Hz, and plots virtual
-CAN/UART energy, capacitor voltage, chassis power, active referee power limit,
-capacitor power, and requested power. `Reported budget` overlays `P_Chassis`
-using the board-reported selected input budget. The untrimmed budget and the
-control-task setpoint are separate values. PyQtGraph clips data outside the
-visible time range and uses peak-preserving automatic downsampling when
-zoomed out.
-
-![Graphs tab showing the 30-second sweep for virtual energy, capacitor voltage, chassis/referee power, and capacitor/requested power](docs/images/graphs-demo.png)
-
-The vertical axes are fixed so changing values do not rescale the plots:
-virtual energy is 0 to 70 J, capacitor voltage is 0 to 30 V, the combined
-chassis/referee-power plot is -50 to 400 W, and the combined
-capacitor/requested-power plot is -260 to 260 W.
-
-Virtual energy is shown only when the active control decision is CAN or UART
-and the corresponding energy value is valid and fresh. An unavailable value
-creates a gap rather than being displayed as zero.
-
-## Board calibration
-
-Connect the board's **USB COM port** with USB telemetry enabled, then open
-**Board calibration → Calibration...**:
-
-- **Reset learned calibration and history** returns both gains to 1 and both
-  offsets to 0, clears the learner's accumulated evidence/counters, and saves
-  the reset into both alternating board checkpoints so fallback cannot restore
-  the previous learned history.
-- **Save calibration map to file...** reads the current four parameters over
-  USB and saves a local JSON file without writing board flash.
-- **Load calibration map from file...** restores those parameters with fresh
-  learning history and saves them to the board.
-- **Save checkpoint to board** preserves the running map and its full evidence
-  using the existing firmware checkpoint command.
-
-Reset/load require **DC bus off (UVLO active) and SWEN off**. They automatically
-back up the previous map in `calibrations/` beside the app before changing it.
-Map files contain the four learned parameters and base DAC calibration identity;
-they do not contain the information matrix or restore old observation history.
-Loading requires the same USB board serial and matching base DAC seed.
-Base ADC/DAC calibration is not reset by these actions.
-
-The dashboard verifies a newer, clean board checkpoint before reporting
-reset/load/save complete. Saving waits for measured load magnitude below 10 W
-for 3 s and SWEN off. A queued request or RAM-only update is not reported as
-durable completion. These actions are disabled over Wi-Fi/UDP, without fresh
-T2 telemetry, and while another calibration operation is active. Existing
-firmware commands are reused; no firmware update is needed.
-
-## Connections
-
-- Board USB CDC: select USB serial. The displayed 115200 baud value is a host
-  convention; USB CDC does not use it as a physical baud rate. With automatic
-  USB telemetry enabled, the dashboard sends `telemetry on` while connected.
-- External UART receiver: SCV2 USART1 transmits at 921600 baud, 8-N-1. This is
-  receive-only and does not support USB CLI commands.
-- ESP Serial Bridge: select **Wi-Fi TCP (100 ms)** and connect to
-  `192.168.4.1:8881`. Requires the bridge's `SCV2_WIRELESS_TCP` build: it captures
-  each UART1 record with ESP time, then transmits batches every 100 ms. The graph
-  and displayed ESP sample rate use capture timestamps only, preserving the
-  roughly 10 ms spacing and any actual jitter or gaps regardless of PC receipt
-  time. All records enter history and HUD averaging; cards show the latest.
-  TCP automatically reconnects. USB and direct serial still accept plain `T1`.
-- Legacy ESP UDP: select **UDP listener**, port `14551`, for old raw-stream
-  firmware. This mode is not timestamped or retransmitted.
-
-The TCP HUD's live indicator describes reception, with unknown absolute delivery
-age stated in its tooltip. Without clock synchronization, absolute delivery age
-is unknown. PC time is used only for
-wireless connection/receipt timeouts, never to construct the wireless graph.
-Hover over **ESP: â€¦ Hz** for the bridge queue age and drop/error counter.
-
-Before hardware testing, a human must confirm the actual pin-to-signal wiring,
-logic voltage, and common ground. Do not infer the physical connection from
-repository configuration alone.
-
-## Build the Windows executable
-
-After installing `requirements-build.txt` into `.venv`:
+To package the single executable and run its packaged self-test:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-dashboard-exe.ps1
 ```
 
-The script creates `SCV2-Dashboard.exe` in the repository root and runs its
-built-in self-test. Generated executables and PyInstaller directories are
-ignored by Git.
-
-## Releases
-
-Push a version tag such as `v1.1.0`. GitHub Actions tests and packages the
-dashboard on a clean Windows runner, produces a SHA-256 checksum, and creates
-or updates the matching GitHub Release. Pull requests and pushes to `main` run
-the source, UI, and packaged executable checks without publishing a release.
-
-Historical `dashboard-v1.0.x` tags and releases remain in
-[weiliangng/scv2](https://github.com/weiliangng/scv2).
-
-See [docs/PROTOCOL.md](docs/PROTOCOL.md) for the firmware-facing contract.
-
-
-## Learned board calibration
-
-Current T2 firmware reports the live learned map in **Board calibration**:
-charge/discharge gains and offsets, applied DAC A/B, PI state, packet holdover,
-map/checkpoint versions, uncertainty and saved/pending status. **Save learned
-checkpoint** sends `learn save` through the existing USB command transaction;
-the STM32 waits for a quiet SWEN-off window. T1 recordings are still supported
-and explicitly show that calibration is not reported.
-
-Healthy-CAN command gaps use 50 W before the first command or the last received
-budget minus 5 W afterward. Learning/PI integration freeze and the fast learned
-map remains in use. Complete link loss retains shutdown/source arbitration.
-Graphs/HUD and recorded T2 measurement exports reflect these separate states.
-
-## Recording and plot updates
-
-**Connect** now starts a complete ingress recording automatically in `sessions/`
-beside the executable (or in this repository for source runs). It captures serial,
-UDP or TCP bytes before display buffering/discards. The recording bar can start
-a new recording in another folder, stop recording, or export telemetry.
-`session.json` includes recorder drop/error counts; `ingress.jsonl` preserves raw
-bytes, receipt timing and connection/command events. Disk use grows with duration.
-
-**Export telemetry…** on real telemetry copies a complete flushed prefix without
-stopping capture. The export contains:
-
-- `raw_session/`: replayable ingress snapshot and metadata;
-- `telemetry.csv`: every received T1/T2 field, including raw ADC/DAC counts,
-  applied DIR/SWEN, learned map, PI, faults, freshness and queue counters;
-- `measurements.csv`: derived engineering values plus reported T2 extensions;
-- `export_info.json`: sample count, sequence gaps, decode errors and provenance.
-
-T1 exports leave unavailable T2 columns blank. Logging preserves everything that
-arrives; it cannot reconstruct samples lost on the board or transport. Raw ADC
-columns are telemetry snapshots, not a 50 kHz stream. The MCU learner integrates
-many ISR samples per observation, so T2 alone cannot replay the fit exactly.
-Board identity is retained in raw D1/D2 records when the firmware emits them.
-
-Live plots start **paused**. Use **Refresh visible plots**, or enable **Live plots
-(2 Hz)**. Numeric status and recording continue independently. Hidden plots skip
-redraws; Board calibration display buffers hold up to 6,000 samples. Full raw
-recordings and telemetry exports retain all captured data. The dashboard has no
-controller simulator and needs no sibling SCV2 checkout or native C compiler.
-
-See [live capture and rendering checks](docs/LIVE_CAPTURE_CHECKS.md) for the
-physical USB recording check, rendering measurements and regression coverage.
-
-CAN/UART status follows the board-reported `decision` and `feedback` fields.
-The untrimmed input budget and control-task setpoint are displayed separately;
-input freshness does not cause desktop re-arbitration. See the
-[reported input state table](docs/REPORTED_INPUT_STATES.md).
+CLI options such as `--port`, `--transport serial|tcp|udp`, `--baud`,
+`--tcp-host`, and `--tcp-port` preselect controls; click **Connect** to start.
+`--demo` uses synthetic telemetry for testing, not the recorded data shown above.
+See [detailed setup](docs/SETUP.md) and [capture checks](docs/LIVE_CAPTURE_CHECKS.md).
+CI checks pushes/PRs; release tags can build an executable. Existing tested
+release assets are preserved by CI. Keep executable, source ZIP, checksums and
+release tag synchronized when updating a published release.
